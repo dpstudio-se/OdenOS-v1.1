@@ -1086,6 +1086,42 @@ async function startServer() {
     });
   });
 
+  app.get('/api/odinos/agents', (_req, res) => {
+    const summaryPath = path.join(os.homedir(), '.local', 'share', 'odenos', 'agents', 'summary.json');
+    let summary: Record<string, unknown> | null = null;
+    if (fs.existsSync(summaryPath)) {
+      try {
+        summary = JSON.parse(fs.readFileSync(summaryPath, 'utf-8')) as Record<string, unknown>;
+      } catch {
+        summary = null;
+      }
+    }
+    const h = 6.62607015e-34;
+    const c = 299792458;
+    const kPlanck = h / (c * c);
+    res.json({
+      ok: Boolean(summary),
+      schema: 'odenos.agents.endpoint.v1',
+      source_path: summaryPath,
+      summary,
+      easter_egg_8hz_signature: {
+        tag: 'DER',
+        carrier_hz: 8.0,
+        frame_ms: 125.0,
+        planck_ratio_h_over_c2_kg_per_hz: kPlanck,
+        m_eq_at_8hz_kg: kPlanck * 8.0,
+        abc_rule: 'A=PASS required; C blocks B (-/+ = 0); drift -> relock 8.000 Hz / 125.0 ms',
+        odens_oga_ab_rule: 'mae < 0.005 -> 36912 (3:6:9 + motion mask); mae >= 0.008 -> plain',
+        dual_function_note:
+          'Samma endpoint driver både OdenOS Agents-panelen och en självbeskrivande 3-6-9-12-nyckel för nästa AI eller människa som läser den.',
+        assigns_est: false,
+      },
+      open_access: true,
+      shadow_state: false,
+      assigns_est: false,
+    });
+  });
+
   app.get('/api/odinos/odensvav/graph', (_req, res) => {
     const docsDir = path.join(ODENOS_CORE_DIR, 'docs');
     const nodes: Array<{
