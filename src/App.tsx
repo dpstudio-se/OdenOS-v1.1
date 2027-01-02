@@ -20,7 +20,14 @@ import { DilatonSpiralDnaPanel } from './components/modules/DilatonSpiralDnaPane
 import { GovernanceScaleLockPanel } from './components/modules/GovernanceScaleLockPanel';
 import { MobileNodeRoom } from './components/modules/MobileNodeRoom';
 import { OdensVavGraph } from './components/modules/OdensVavGraph';
+import { useOdinosLiveTelemetry } from './hooks/useOdinosLiveTelemetry';
 import { SimL1BusReadout } from './components/modules/SimL1BusReadout';
+
+const OdinThreeDLabPanel = React.lazy(() =>
+  import('./components/modules/OdinThreeDLabPanel').then((m) => ({
+    default: m.OdinThreeDLabPanel,
+  })),
+);
 import {
   createDefaultOdinWindows,
   OdinCliMacroRequest,
@@ -116,6 +123,7 @@ const PRIMARY_TABS: Array<{ id: AppTabId; label: string }> = [
   { id: 'odinos', label: 'OdinOS' },
   { id: 'mobilnod', label: 'Mobilnod S20' },
   { id: 'odensvav', label: 'OdensVäv' },
+  { id: '3d', label: '3D-Lab' },
   { id: 'fysik', label: 'Fysik & Optimering' },
   { id: 'kamrar', label: '5 Kamrar' },
   { id: 'uppgifter', label: 'Uppgiftskö' },
@@ -230,6 +238,7 @@ export default function App() {
   const shellOmarchy =
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('shell') === 'omarchy';
+  const liveTelemetry = useOdinosLiveTelemetry();
   const [params, setParams] = useState<SimulationParams>(initialParams);
   const [running, setRunning] = useState<boolean>(true);
   const [stage, setStage] = useState<PipelineStageId>('coherent');
@@ -1607,6 +1616,26 @@ export default function App() {
         )}
 
         {activeTab === 'odensvav' && <OdensVavGraph />}
+
+        {activeTab === '3d' && (
+          <React.Suspense
+            fallback={
+              <div className="p-6 text-sm text-slate-400">
+                Laddar 3D-Lab...
+              </div>
+            }
+          >
+            <OdinThreeDLabPanel
+              nodes={nodes}
+              metrics={metrics}
+              params={params}
+              eta7834={eta7834}
+              liveTelemetry={liveTelemetry}
+              onTriggerDrift={handleInjectGlobalDrift}
+              onTriggerHeal={() => handleForceStage('return_0d')}
+            />
+          </React.Suspense>
+        )}
 
         {/* TAB 2B: MOBILNOD S20 (DEDIKERAT RUM I HUVUDPANELEN) */}
         {activeTab === 'mobilnod' && (

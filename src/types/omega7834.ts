@@ -22,6 +22,7 @@ export type AppTabId =
   | 'odinos'
   | 'mobilnod'
   | 'odensvav'
+  | '3d'
   | 'fysik'
   | 'kamrar'
   | 'uppgifter';
@@ -75,6 +76,7 @@ export interface OscillatorNode {
   driftEnergy: number; // Accumulated perturbation [0, 1+]
   clusterId?: number; // Dynamic Η7834 cluster assignment
   correctionPulse?: number; // Instantaneous Η7834 error correction intensity [0, 1]
+  climaxPulse?: number; // Optional 3D-Lab neurofeedback pulse intensity [0, 1]
 }
 
 export interface SimulationParams {
@@ -88,6 +90,7 @@ export interface SimulationParams {
   dynamicClustering: boolean; // Automatisk topologiomstrukturering via telemetri
   eta7834Gain: number; // Förstärkningsfaktor för Η7834-loopen [0.2 - 2.0]
   forcedTopologyMode: 'auto' | ClusterTopologyMode; // 'auto' eller manuellt låst klustertopologi
+  climaxSyncEnabled?: boolean; // Optional 3D-Lab neurofeedback sync mode
 }
 
 export interface InvariantMetrics {

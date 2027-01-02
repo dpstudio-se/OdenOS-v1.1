@@ -51,6 +51,11 @@ export const APP_TAB_META: Record<
     shortLabel: 'OdensVäv',
     summary: 'Egen open-source Yggdrasil D3-graf över docs/*.md & [[wikilinks]] (TF 1766)',
   },
+  '3d': {
+    label: '3D-Lab',
+    shortLabel: '3D-Lab',
+    summary: 'WebGL 3D-Lab med mobilläge (?mobile=1), 2D-fallback & /api/odinos/odins-eye',
+  },
   fysik: {
     label: 'Fysik & Optimering',
     shortLabel: 'Fysik',
