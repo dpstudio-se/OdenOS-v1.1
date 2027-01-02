@@ -27,6 +27,7 @@ const PARTICIPANTS = [
   { id: 'angelica', name: 'Angelica Ω82000', badge: 'M_L', dot: 'bg-fuchsia-400', bubble: 'border-fuchsia-500/35 bg-fuchsia-950/30' },
   { id: 'emilia', name: 'Emilia Ω8200', badge: 'M_R', dot: 'bg-emerald-400', bubble: 'border-emerald-500/35 bg-emerald-950/30' },
   { id: 'mobilnod', name: 'Mobilnod S20', badge: '10.10.10.10', dot: 'bg-orange-400', bubble: 'border-orange-500/35 bg-orange-950/30' },
+  { id: 'grok', name: 'Grok Build', badge: 'grok-cli', dot: 'bg-rose-400', bubble: 'border-rose-500/35 bg-rose-950/30' },
   { id: 'agy', name: 'Antigravity', badge: 'AGY', dot: 'bg-cyan-400', bubble: 'border-cyan-500/35 bg-cyan-950/30' },
 ];
 
@@ -36,7 +37,8 @@ function styleForSigner(signer: string) {
   if (signer.includes('angelica')) return PARTICIPANTS[2];
   if (signer.includes('emilia')) return PARTICIPANTS[3];
   if (signer.includes('s20')) return PARTICIPANTS[4];
-  return PARTICIPANTS[5];
+  if (signer.includes('grok')) return PARTICIPANTS[5];
+  return PARTICIPANTS[6];
 }
 
 export const LocalGroupChatPanel: React.FC = () => {
