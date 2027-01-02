@@ -23,6 +23,7 @@ export type AppTabId =
   | 'mobilnod'
   | 'odensvav'
   | '3d'
+  | 'gruppchatt'
   | 'fysik'
   | 'kamrar'
   | 'uppgifter';

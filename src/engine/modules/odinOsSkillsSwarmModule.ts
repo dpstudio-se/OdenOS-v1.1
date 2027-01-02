@@ -56,6 +56,11 @@ export const APP_TAB_META: Record<
     shortLabel: '3D-Lab',
     summary: 'WebGL 3D-Lab med mobilläge (?mobile=1), 2D-fallback & /api/odinos/odins-eye',
   },
+  gruppchatt: {
+    label: 'Gruppchatt',
+    shortLabel: 'Chatt',
+    summary: 'Lokal Telegram-lik gruppchatt (SHA-256) där alla 6 deltagare ser samma tråd',
+  },
   fysik: {
     label: 'Fysik & Optimering',
     shortLabel: 'Fysik',

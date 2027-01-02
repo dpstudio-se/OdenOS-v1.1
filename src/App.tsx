@@ -19,6 +19,7 @@ import { CoreSyncConstantsPanel } from './components/modules/CoreSyncConstantsPa
 import { DilatonSpiralDnaPanel } from './components/modules/DilatonSpiralDnaPanel';
 import { GovernanceScaleLockPanel } from './components/modules/GovernanceScaleLockPanel';
 import { MobileNodeRoom } from './components/modules/MobileNodeRoom';
+import { LocalGroupChatPanel } from './components/modules/LocalGroupChatPanel';
 import { OdensVavGraph } from './components/modules/OdensVavGraph';
 import { useOdinosLiveTelemetry } from './hooks/useOdinosLiveTelemetry';
 import { SimL1BusReadout } from './components/modules/SimL1BusReadout';
@@ -124,6 +125,7 @@ const PRIMARY_TABS: Array<{ id: AppTabId; label: string }> = [
   { id: 'mobilnod', label: 'Mobilnod S20' },
   { id: 'odensvav', label: 'OdensVäv' },
   { id: '3d', label: '3D-Lab' },
+  { id: 'gruppchatt', label: 'Gruppchatt' },
   { id: 'fysik', label: 'Fysik & Optimering' },
   { id: 'kamrar', label: '5 Kamrar' },
   { id: 'uppgifter', label: 'Uppgiftskö' },
@@ -1636,6 +1638,8 @@ export default function App() {
             />
           </React.Suspense>
         )}
+
+        {activeTab === 'gruppchatt' && <LocalGroupChatPanel />}
 
         {/* TAB 2B: MOBILNOD S20 (DEDIKERAT RUM I HUVUDPANELEN) */}
         {activeTab === 'mobilnod' && (
