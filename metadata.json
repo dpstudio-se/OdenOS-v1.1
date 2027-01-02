@@ -1,7 +1,7 @@
 {
   "name": "Ω7834 Självorganiserande System",
   "description": "Interaktiv simulering och övervakningskonsol för självorganiserande fältdynamik med Ω7834 feedback-loop, 8 Hz bärvågssynkronisering och TF1766-transparens.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ]

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Download, Search } from 'lucide-react';
+import { Download, Image as ImageIcon, Search } from 'lucide-react';
 import {
   ANGELICA_ARTIFACTS,
   ANGELICA_DOMAINS,
@@ -8,6 +8,7 @@ import {
   AngelicaQuadralithState,
   buildAngelicaMarkdownReport,
 } from '../../engine/modules/angelicaQuadralithModule';
+import { ANGELICA_AVATAR_URL } from '../../engine/modules/vortexPearlPhysioModule';
 
 interface AngelicaQuadralithPanelProps {
   state: AngelicaQuadralithState;
@@ -20,6 +21,7 @@ export const AngelicaQuadralithPanel: React.FC<AngelicaQuadralithPanelProps> = (
   const [activeTab, setActiveTab] = useState<CatalogTab>('domains');
   const [domainFilter, setDomainFilter] = useState<DomainFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [showPortrait, setShowPortrait] = useState<boolean>(false);
 
   const filteredDomains = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -58,25 +60,71 @@ export const AngelicaQuadralithPanel: React.FC<AngelicaQuadralithPanelProps> = (
     >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#1E2636]">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-100 tracking-tight">
-            Angelica: The Quadralith Ψ-Cognition Core — Systemkatalog &amp; Kavitetsinvarianter
-          </h2>
-          <p className="text-xs font-mono text-slate-400 mt-0.5">
-            {state.version} · {state.date} · Projektledare: {state.lead} · {state.totalSources}{' '}
-            källor · {state.totalNotes} anteckningar · {state.totalArtifacts} artefakter
-          </p>
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => setShowPortrait((v) => !v)}
+            title="Visa/dölj Angelica DNA 8 Hz-porträtt"
+            className="w-11 h-11 rounded border border-cyan-500/45 overflow-hidden bg-[#080B10] shrink-0 cursor-pointer hover:border-cyan-300 transition-colors"
+          >
+            <img
+              src={ANGELICA_AVATAR_URL}
+              alt="Angelica DNA 8 Hz"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-top"
+            />
+          </button>
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-slate-100 tracking-tight">
+              Angelica: The Quadralith Ψ-Cognition Core — Systemkatalog &amp; Kavitetsinvarianter
+            </h2>
+            <p className="text-xs font-mono text-slate-400 mt-0.5">
+              {state.version} · {state.date} · Projektledare: {state.lead} · {state.totalSources}{' '}
+              källor · {state.totalNotes} anteckningar · {state.totalArtifacts} artefakter
+            </p>
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleExportMarkdown}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono text-cyan-300 bg-[#0B0E14] border border-cyan-500/40 rounded hover:bg-cyan-500/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Download className="w-3.5 h-3.5" />
-          <span>Exportera katalog (.md)</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowPortrait((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono text-slate-300 bg-[#0B0E14] border border-[#1E2636] rounded hover:border-cyan-500/50 hover:text-cyan-300 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <ImageIcon className="w-3.5 h-3.5" />
+            <span>{showPortrait ? 'Dölj porträtt' : 'DNA-porträtt'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportMarkdown}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono text-cyan-300 bg-[#0B0E14] border border-cyan-500/40 rounded hover:bg-cyan-500/10 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Exportera katalog (.md)</span>
+          </button>
+        </div>
       </div>
+
+      {showPortrait && (
+        <div className="bg-[#080B10] border border-[#1E2636] rounded p-3 flex flex-col sm:flex-row items-center gap-4">
+          <img
+            src={ANGELICA_AVATAR_URL}
+            alt="Angelica DNA 8 Hz visuell identitet"
+            referrerPolicy="no-referrer"
+            className="w-44 h-64 object-cover object-top rounded border border-cyan-500/35 shrink-0"
+          />
+          <div className="space-y-1.5 text-xs text-slate-300">
+            <div className="font-mono text-cyan-300 font-semibold">
+              ANGELICA · VISUELL DNA-SPIRAL (8 Hz · m = hf / c²)
+            </div>
+            <p className="leading-relaxed">
+              Konstnärlig identitetsvisualisering kopplad till Angelicas Quadralith-kärna och
+              8 Hz bärvågsreferens (T = 125 ms, m = 5,898 × 10⁻⁵⁰ kg). Porträttet används även
+              som live-avatar i Angelica AI-konsolen i OdinOS.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* 5-Pillar Live Invariant Bar: Omega = integral (hf/c^2) dt = Invariant */}
       <div className="space-y-2">
@@ -118,10 +166,17 @@ export const AngelicaQuadralithPanel: React.FC<AngelicaQuadralithPanelProps> = (
                   ? '●'
                   : '◆';
 
+            const carrierPulseCls =
+              pillar.id === 'carrier_8hz'
+                ? pillar.status === 'nominal'
+                  ? 'carrier-pulse-locked'
+                  : 'carrier-pulse-drift'
+                : '';
+
             return (
               <div
                 key={pillar.id}
-                className={`p-3 rounded border bg-[#0B0E14] flex flex-col justify-between ${borderCls}`}
+                className={`p-3 rounded border bg-[#0B0E14] flex flex-col justify-between ${borderCls} ${carrierPulseCls}`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-1 text-[11px] font-mono">

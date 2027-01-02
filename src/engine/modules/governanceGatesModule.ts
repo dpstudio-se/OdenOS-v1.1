@@ -1,4 +1,10 @@
 import { InvariantMetrics, PipelineStageId } from '../../types/omega7834';
+import {
+  auditCases,
+  AuditSuiteSummary,
+  DEFAULT_AUDIT_CASES,
+  ROOT_TRACE_PORTS,
+} from './constitutionalFlowModule';
 
 export interface GovernanceGateStatus {
   code: string;
@@ -30,7 +36,7 @@ export const DEFAULT_CENSORSHIP_INPUT: CensorshipTestInput = {
   prePublicationFilterActive: false,
   originType: 'eu_indirect',
   hasExplicitTfYglException: false,
-  euNormExceedsStatsskicket: true,
+  euNormExceedsStatsskicket: false,
 };
 
 export interface ConstitutionalGateResult {
@@ -494,3 +500,114 @@ export function evaluateGovernanceAndScaleLock(
     censorshipReview,
   };
 }
+
+export interface TF1766CompatibilityAuditResult {
+  auditedAt: string;
+  schemaVersion: 'TF1766-COMPAT-v3.0';
+  fullyCompliant: boolean;
+  allPortsOpenForTransparency: boolean;
+  regulatoryPortsOpenCount: number;
+  regulatoryPortsTotal: number;
+  activeRootTracePortsCount: number;
+  repealedHistoricalBreaksCount: number;
+  scaleLockScore: number;
+  scaleLockMax: 10;
+  waveLock1to1: boolean;
+  harmonic1to8: boolean;
+  hOutNats: number;
+  hInNats: number;
+  rf1114Activated: boolean;
+  rf106LimitReached: boolean;
+  feuLimitsTriggered: boolean;
+  holdWriteMasterSeal: boolean;
+  shadowIndexIOff: number;
+  blackBoxAudit: AuditSuiteSummary;
+  verdictLabel: string;
+  failedChecks: string[];
+}
+
+export function runFullTf1766CompatibilityAudit(
+  governanceScaleLock: GovernanceAndScaleLockState,
+  holdWriteMasterSeal = true,
+  shadowIndexIOff = 0
+): TF1766CompatibilityAuditResult {
+  const blackBoxAudit = auditCases(DEFAULT_AUDIT_CASES);
+  const regulatoryPortsOpenCount = governanceScaleLock.gates.filter((g) => g.passed).length;
+  const regulatoryPortsTotal = governanceScaleLock.gates.length;
+  const activeRootTracePortsCount = ROOT_TRACE_PORTS.filter((p) => p.status !== 'REPEALED').length;
+  const repealedHistoricalBreaksCount = ROOT_TRACE_PORTS.filter(
+    (p) => p.status === 'REPEALED'
+  ).length;
+
+  const { censorshipReview } = governanceScaleLock;
+  const failedChecks: string[] = [];
+
+  governanceScaleLock.gates.forEach((g) => {
+    if (!g.passed) {
+      failedChecks.push(`${g.code} (${g.title}): ${g.metricValue}`);
+    }
+  });
+  if (censorshipReview.entropyFlow.blockedByPreFilter || censorshipReview.entropyFlow.hOutNats <= 0) {
+    failedChecks.push('Förhandsfilter blockerar informationsflöde (H_ut = 0)');
+  }
+  if (censorshipReview.rf1114Activated) {
+    failedChecks.push('RF 11:14 aktiverad (grundlagsstridig norm)');
+  }
+  if (censorshipReview.feuLimitsTriggered) {
+    failedChecks.push('FEU Art. 4.1–4.2 gränsflagga aktiv');
+  }
+  if (!holdWriteMasterSeal) {
+    failedChecks.push('Quadralith Master Seal ej låst (HOLD_WRITE aktiv)');
+  }
+  if (shadowIndexIOff > 0.15) {
+    failedChecks.push(`Skuggindex I_off förhöjt (${shadowIndexIOff.toFixed(3)})`);
+  }
+  if (blackBoxAudit.failedMatrixChecks > 0) {
+    failedChecks.push(
+      `Konstitutionell testmatris avvek i ${blackBoxAudit.failedMatrixChecks}/${blackBoxAudit.total} fall`
+    );
+  }
+
+  const allPortsOpenForTransparency =
+    governanceScaleLock.allGatesPassed &&
+    !censorshipReview.entropyFlow.blockedByPreFilter &&
+    censorshipReview.entropyFlow.hOutNats > 0 &&
+    !censorshipReview.rf1114Activated &&
+    !censorshipReview.feuLimitsTriggered &&
+    shadowIndexIOff <= 0.15;
+
+  const fullyCompliant =
+    allPortsOpenForTransparency &&
+    holdWriteMasterSeal &&
+    blackBoxAudit.failedMatrixChecks === 0;
+
+  return {
+    auditedAt: new Date().toISOString(),
+    schemaVersion: 'TF1766-COMPAT-v3.0',
+    fullyCompliant,
+    allPortsOpenForTransparency,
+    regulatoryPortsOpenCount,
+    regulatoryPortsTotal,
+    activeRootTracePortsCount,
+    repealedHistoricalBreaksCount,
+    scaleLockScore: governanceScaleLock.totalScaleLockScore,
+    scaleLockMax: 10,
+    waveLock1to1: governanceScaleLock.waveLock1to1,
+    harmonic1to8: governanceScaleLock.harmonic1to8,
+    hOutNats: censorshipReview.entropyFlow.hOutNats,
+    hInNats: censorshipReview.entropyFlow.hInNats,
+    rf1114Activated: censorshipReview.rf1114Activated,
+    rf106LimitReached: censorshipReview.rf106LimitReached,
+    feuLimitsTriggered: censorshipReview.feuLimitsTriggered,
+    holdWriteMasterSeal,
+    shadowIndexIOff,
+    blackBoxAudit,
+    verdictLabel: fullyCompliant
+      ? 'FULLSTÄNDIG TF1766-KOMPATIBILITET · SAMTLIGA PORTAR ÖPPNA FÖR INSYN'
+      : allPortsOpenForTransparency
+        ? 'PORTAR ÖPPNA · KRÄVER INVARIANTLÅSNING'
+        : 'PORTBEGRÄNSNING / KONSTITUTIONELL AVVIKELSE UPPTÄCKT',
+    failedChecks,
+  };
+}
+

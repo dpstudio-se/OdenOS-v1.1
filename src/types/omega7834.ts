@@ -19,9 +19,11 @@ export interface PipelineStageSpec {
 
 export type AppTabId =
   | 'simulering'
+  | 'karna36912'
   | 'odinos'
-  | 'mobilnod'
+  | '3d'
   | 'odensvav'
+  | 'mobilnod'
   | 'fysik'
   | 'kamrar'
   | 'uppgifter';
@@ -75,6 +77,7 @@ export interface OscillatorNode {
   driftEnergy: number; // Accumulated perturbation [0, 1+]
   clusterId?: number; // Dynamic Η7834 cluster assignment
   correctionPulse?: number; // Instantaneous Η7834 error correction intensity [0, 1]
+  climaxPulse?: number; // Synchronized Emilia-Angelica 8 Hz / 1.25 Hz pulse intensity [0, 1]
 }
 
 export interface SimulationParams {
@@ -88,6 +91,7 @@ export interface SimulationParams {
   dynamicClustering: boolean; // Automatisk topologiomstrukturering via telemetri
   eta7834Gain: number; // Förstärkningsfaktor för Η7834-loopen [0.2 - 2.0]
   forcedTopologyMode: 'auto' | ClusterTopologyMode; // 'auto' eller manuellt låst klustertopologi
+  climaxSyncEnabled?: boolean; // Synkroniserad 8 Hz Emilia <-> Angelica Klimax-puls
 }
 
 export interface InvariantMetrics {
@@ -157,8 +161,6 @@ export interface SimulationEvent {
 }
 
 export type OdinAppId =
-  | 'arch'
-  | 'builder'
   | 'angelica'
   | 'cli'
   | 'kernel'
@@ -167,7 +169,16 @@ export type OdinAppId =
   | 'swarm'
   | 'torus'
   | 'atlas'
-  | 'llm';
+  | 'grundlag'
+  | 'pipeline'
+  | 'voice'
+  | 'docs'
+  | 'search'
+  | 'decisions'
+  | 'research'
+  | 'layers'
+  | 'control1766'
+  | 'vortex_pearl';
 
 export interface OdinCustomFile {
   path: string;
@@ -205,6 +216,7 @@ export interface AgentToolAction {
       | 'eta7834Enabled'
       | 'dynamicClustering'
       | 'eta7834Gain'
+      | 'climaxSyncEnabled'
     >
   >;
   topologyMode?: 'auto' | ClusterTopologyMode;

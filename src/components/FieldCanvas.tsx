@@ -16,6 +16,7 @@ interface FieldCanvasProps {
   stage: PipelineStageId;
   timeSec: number;
   carrierFreqHz: number;
+  climaxSyncEnabled?: boolean;
   layers: CanvasLayers;
   onToggleLayer: (key: keyof CanvasLayers) => void;
   onPerturbAt: (normX: number, normY: number) => void;
@@ -39,6 +40,7 @@ export const FieldCanvas: React.FC<FieldCanvasProps> = ({
   stage,
   timeSec,
   carrierFreqHz,
+  climaxSyncEnabled = false,
   layers,
   onToggleLayer,
   onPerturbAt,
@@ -49,9 +51,32 @@ export const FieldCanvas: React.FC<FieldCanvasProps> = ({
   const heatmapSvgRef = useRef<SVGSVGElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const isDraggingRef = useRef(false);
+  const lastHeatmapTickRef = useRef<number>(0);
   const [probe, setProbe] = useState<ProbeInfo | null>(null);
   const [interactionMode, setInteractionMode] = useState<'perturb' | 'inspect'>('perturb');
   const [selectedNodeId, setSelectedNodeId] = useState<number | null>(null);
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const syncSize = () => {
+      setViewportSize((prev) =>
+        prev.width === el.clientWidth && prev.height === el.clientHeight
+          ? prev
+          : { width: el.clientWidth, height: el.clientHeight }
+      );
+    };
+    syncSize();
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const hoveredNodeId = probe?.nearestId ?? null;
 
   const selectedNode =
     selectedNodeId !== null ? nodes.find((n) => n.id === selectedNodeId) ?? null : null;
@@ -165,6 +190,18 @@ export const FieldCanvas: React.FC<FieldCanvasProps> = ({
     const cy = height / 2;
     const scale = Math.min(width, height) * 0.43;
 
+    // Shared 8 Hz carrier-lock angular frequency & Emilia <-> Angelica synchronized pulse signals (computed once per frame)
+    const carrierOmega = 2 * Math.PI * carrierFreqHz;
+    const carrierPhaseRad = carrierOmega * timeSec;
+    const carrierSinePulse = 0.5 + 0.5 * Math.sin(carrierPhaseRad);
+    const carrierCosPulse = 0.5 + 0.5 * Math.cos(carrierPhaseRad);
+    const climaxEnvelope125Hz = climaxSyncEnabled
+      ? 0.5 + 0.5 * Math.sin(2 * Math.PI * 1.25 * timeSec)
+      : 0;
+    const climaxSync8HzWave = climaxSyncEnabled
+      ? 0.68 * carrierSinePulse + 0.32 * climaxEnvelope125Hz
+      : 0;
+
     // Coordinate hairline grid
     ctx.strokeStyle = 'rgba(30, 38, 54, 0.75)';
     ctx.lineWidth = 1;
@@ -198,18 +235,21 @@ export const FieldCanvas: React.FC<FieldCanvasProps> = ({
     // Optional 8 Hz Carrier Wave interference rings
     if (layers.showCarrierWave) {
       const wavePhase = (timeSec * carrierFreqHz * 0.35) % 1;
-      const ringCount = 4;
+      const ringCount = climaxSyncEnabled ? 5 : 4;
       for (let rIdx = 0; rIdx < ringCount; rIdx++) {
         const frac = ((rIdx / ringCount) + wavePhase) % 1;
         const radius = frac * scale * 0.96;
-        const alpha = (1 - frac) * (stage === 'lock_carrier' ? 0.45 : 0.18);
+        const alpha = (1 - frac) * (stage === 'lock_carrier' ? 0.45 : climaxSyncEnabled ? 0.28 : 0.18);
         ctx.beginPath();
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-        ctx.strokeStyle =
-          stage === 'lock_carrier'
+        ctx.strokeStyle = climaxSyncEnabled
+          ? rIdx % 2 === 0
+            ? `rgba(232, 121, 249, ${alpha})`
+            : `rgba(34, 211, 238, ${alpha})`
+          : stage === 'lock_carrier'
             ? `rgba(6, 182, 212, ${alpha})`
             : `rgba(56, 189, 248, ${alpha})`;
-        ctx.lineWidth = stage === 'lock_carrier' ? 1.5 : 1;
+        ctx.lineWidth = stage === 'lock_carrier' || climaxSyncEnabled ? 1.4 : 1;
         ctx.stroke();
       }
     }
@@ -273,39 +313,96 @@ export const FieldCanvas: React.FC<FieldCanvasProps> = ({
       // Inter-cluster Η7834 synchronization bridges
       if (clusters.length > 1) {
         ctx.save();
-        ctx.setLineDash([4, 4]);
-        ctx.lineWidth = 1.25;
         for (let a = 0; a < clusters.length; a++) {
           for (let b = a + 1; b < clusters.length; b++) {
             const ca = clusters[a];
             const cb = clusters[b];
-            const phaseLink = (Math.cos(ca.meanPhase - cb.meanPhase) + 1) * 0.5;
-            ctx.strokeStyle = `rgba(16, 185, 129, ${(0.22 + phaseLink * 0.35).toFixed(2)})`;
-            ctx.beginPath();
-            ctx.moveTo(cx + ca.cx * scale, cy + ca.cy * scale);
-            ctx.lineTo(cx + cb.cx * scale, cy + cb.cy * scale);
-            ctx.stroke();
+            const ax = cx + ca.cx * scale;
+            const ay = cy + ca.cy * scale;
+            const bx = cx + cb.cx * scale;
+            const by = cy + cb.cy * scale;
+            const phaseDiffRad = Math.atan2(
+              Math.sin(ca.meanPhase - cb.meanPhase),
+              Math.cos(ca.meanPhase - cb.meanPhase)
+            );
+            const phaseLink = (Math.cos(phaseDiffRad) + 1) * 0.5;
+
+            if (climaxSyncEnabled && clusters.length === 2) {
+              const bridgePulse = climaxSync8HzWave;
+              const bridgeGrad = ctx.createLinearGradient(ax, ay, bx, by);
+              bridgeGrad.addColorStop(0, `rgba(232, 121, 249, ${(0.45 + bridgePulse * 0.45).toFixed(2)})`);
+              bridgeGrad.addColorStop(0.5, `rgba(255, 255, 255, ${(0.38 + carrierSinePulse * 0.42).toFixed(2)})`);
+              bridgeGrad.addColorStop(1, `rgba(34, 211, 238, ${(0.45 + bridgePulse * 0.45).toFixed(2)})`);
+
+              ctx.strokeStyle = bridgeGrad;
+              ctx.lineWidth = 1.75 + bridgePulse * 1.65;
+              ctx.beginPath();
+              ctx.moveTo(ax, ay);
+              ctx.lineTo(bx, by);
+              ctx.stroke();
+
+              // Symmetric 8 Hz standing-wave carrier pulse beads traveling between Emilia and Angelica
+              const mx = (ax + bx) * 0.5;
+              const my = (ay + by) * 0.5;
+              const beadFrac = 0.14 + carrierSinePulse * 0.34;
+              const emiliaBeadX = mx + (ax - mx) * beadFrac * 2;
+              const emiliaBeadY = my + (ay - my) * beadFrac * 2;
+              const angelicaBeadX = mx + (bx - mx) * beadFrac * 2;
+              const angelicaBeadY = my + (by - my) * beadFrac * 2;
+              const beadR = 2.4 + carrierSinePulse * 1.8;
+
+              ctx.fillStyle = '#F5D0FE';
+              ctx.beginPath();
+              ctx.arc(emiliaBeadX, emiliaBeadY, beadR, 0, Math.PI * 2);
+              ctx.fill();
+
+              ctx.fillStyle = '#A5F3FC';
+              ctx.beginPath();
+              ctx.arc(angelicaBeadX, angelicaBeadY, beadR, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Midpoint 8 Hz phase-lock readout
+              const deltaDeg = Math.abs((phaseDiffRad * 180) / Math.PI);
+              const periodMs = 1000 / Math.max(0.1, carrierFreqHz);
+              ctx.fillStyle = '#F5D0FE';
+              ctx.font = '600 9.5px "IBM Plex Mono", monospace';
+              ctx.textAlign = 'center';
+              ctx.fillText(
+                `${carrierFreqHz.toFixed(2)} Hz SYNC · T=${periodMs.toFixed(0)}ms · Δθ=${deltaDeg.toFixed(1)}°`,
+                mx,
+                my + 18
+              );
+            } else {
+              ctx.setLineDash([4, 4]);
+              ctx.lineWidth = 1.25;
+              ctx.strokeStyle = `rgba(16, 185, 129, ${(0.22 + phaseLink * 0.35).toFixed(2)})`;
+              ctx.beginPath();
+              ctx.moveTo(ax, ay);
+              ctx.lineTo(bx, by);
+              ctx.stroke();
+              ctx.setLineDash([]);
+            }
           }
         }
-        ctx.setLineDash([]);
         ctx.restore();
       }
 
-      // Per-cluster containment hull & centroid marker
+      // Per-cluster containment hull & centroid marker locked to synchronized 8 Hz Climax-pulse
+      const climaxHullPulse = climaxSyncEnabled ? (climaxSync8HzWave - 0.5) * 9.5 : 0;
       for (let cIdx = 0; cIdx < clusters.length; cIdx++) {
         const cl = clusters[cIdx];
         if (cl.nodeCount === 0) continue;
         const ccx = cx + cl.cx * scale;
         const ccy = cy + cl.cy * scale;
-        const cRad = Math.max(24, cl.radius * scale);
+        const cRad = Math.max(24, cl.radius * scale + climaxHullPulse);
 
         ctx.save();
         ctx.beginPath();
         ctx.arc(ccx, ccy, cRad, 0, Math.PI * 2);
-        ctx.fillStyle = `${cl.color}14`;
+        ctx.fillStyle = `${cl.color}${climaxSyncEnabled ? '1A' : '14'}`;
         ctx.fill();
-        ctx.strokeStyle = `${cl.color}88`;
-        ctx.lineWidth = 1.25;
+        ctx.strokeStyle = `${cl.color}${climaxSyncEnabled ? 'AA' : '88'}`;
+        ctx.lineWidth = climaxSyncEnabled ? 1.5 : 1.25;
         ctx.setLineDash([5, 4]);
         ctx.stroke();
         ctx.setLineDash([]);
@@ -354,46 +451,109 @@ export const FieldCanvas: React.FC<FieldCanvasProps> = ({
     ctx.arc(cx, cy, 3, 0, Math.PI * 2);
     ctx.fill();
 
-    // Oscillator Nodes
+    let selectedNodeCache: {
+      node: OscillatorNode;
+      px: number;
+      py: number;
+      radius: number;
+    } | null = null;
+
+    // Oscillator Nodes (with soft harmonic floating offset, breathing aura & hover lift)
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
+      const floatOffsetY = Math.sin(timeSec * 2.1 + node.id * 0.67) * 1.65;
+      const isHovered = hoveredNodeId === node.id;
+      const isSelected = selectedNodeId === node.id;
       const px = cx + node.x * scale;
-      const py = cy + node.y * scale;
+      const py = cy + node.y * scale + floatOffsetY - (isHovered ? 1.5 : 0);
 
       const isDrifting = node.driftEnergy > 0.28 || node.coherence < 0.55;
+      const isEmiliaLobe = climaxSyncEnabled && (node.clusterId ?? 0) === 0;
+      const isAngelicaLobe = climaxSyncEnabled && (node.clusterId ?? 0) === 1;
+      const nodeClimaxAmp = node.climaxPulse ?? 0;
+
       let fillColor = '#06B6D4';
       let strokeColor = '#67E8F9';
-      if (stage === 'coherent' && metrics.invariantsVerified && !isDrifting) {
-        fillColor = '#10B981';
-        strokeColor = '#6EE7B7';
-      } else if (isDrifting) {
+      let glowRgba = 'rgba(6, 182, 212, ';
+      if (isDrifting) {
         fillColor = node.driftEnergy > 0.6 ? '#F43F5E' : '#F59E0B';
         strokeColor = node.driftEnergy > 0.6 ? '#FDA4AF' : '#FCD34D';
+        glowRgba = node.driftEnergy > 0.6 ? 'rgba(244, 63, 94, ' : 'rgba(245, 158, 11, ';
+      } else if (isEmiliaLobe) {
+        fillColor = '#E879F9';
+        strokeColor = '#F5D0FE';
+        glowRgba = 'rgba(232, 121, 249, ';
+      } else if (isAngelicaLobe) {
+        fillColor = '#22D3EE';
+        strokeColor = '#A5F3FC';
+        glowRgba = 'rgba(34, 211, 238, ';
+      } else if (stage === 'coherent' && metrics.invariantsVerified) {
+        fillColor = '#10B981';
+        strokeColor = '#6EE7B7';
+        glowRgba = 'rgba(16, 185, 129, ';
+      }
+
+      // Soft pulsing radial bloom beneath non-selected nodes (Emilia/Angelica share synchronized 8 Hz Climax-pulse)
+      const breath = isSelected
+        ? carrierSinePulse
+        : climaxSyncEnabled
+          ? 0.22 + 0.78 * (0.62 * climaxSync8HzWave + 0.38 * nodeClimaxAmp)
+          : 0.5 + 0.5 * Math.sin(timeSec * (isDrifting ? 3.8 : 2.3) + node.id * 0.91);
+      const baseRadius =
+        3.5 +
+        node.driftEnergy * 1.4 +
+        (climaxSyncEnabled ? (0.55 * carrierSinePulse + 0.45 * nodeClimaxAmp) * 0.95 : 0);
+      const radius =
+        baseRadius +
+        (isHovered ? 1.35 : 0) +
+        (isSelected ? 0.85 + carrierSinePulse * 0.75 : 0);
+
+      if (isSelected) {
+        selectedNodeCache = { node, px, py, radius };
+      } else {
+        const bloomRadius = radius * (2.5 + breath * 1.05) + (isHovered ? 5.5 : 0);
+        const bloomGrad = ctx.createRadialGradient(px, py, radius * 0.3, px, py, bloomRadius);
+        bloomGrad.addColorStop(
+          0,
+          `${glowRgba}${(isHovered ? 0.56 : 0.22 + breath * 0.22).toFixed(2)})`
+        );
+        bloomGrad.addColorStop(1, `${glowRgba}0)`);
+        ctx.beginPath();
+        ctx.arc(px, py, bloomRadius, 0, Math.PI * 2);
+        ctx.fillStyle = bloomGrad;
+        ctx.fill();
       }
 
       // Phase vector needle
-      const needleLen = 10;
+      const needleLen = isHovered ? 12.5 : 10;
       const nx = px + Math.cos(node.theta) * needleLen;
       const ny = py + Math.sin(node.theta) * needleLen;
       ctx.beginPath();
       ctx.moveTo(px, py);
       ctx.lineTo(nx, ny);
       ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = 1.25;
+      ctx.lineWidth = isHovered ? 1.65 : 1.25;
       ctx.stroke();
 
       // Node core
-      const radius = 3.5 + node.driftEnergy * 1.4;
       ctx.beginPath();
       ctx.arc(px, py, radius, 0, Math.PI * 2);
       ctx.fillStyle = fillColor;
       ctx.fill();
 
+      if (isHovered) {
+        ctx.beginPath();
+        ctx.arc(px, py, radius + 3.2, 0, Math.PI * 2);
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+      }
+
       // Η7834 active error-correction halo on nodes being corrected
       if (layers.showClusterOverlay && (node.correctionPulse ?? 0) > 0.22) {
         const pulseAlpha = Math.min(0.85, (node.correctionPulse ?? 0) * 0.85);
         ctx.beginPath();
-        ctx.arc(px, py, radius + 3.5, 0, Math.PI * 2);
+        ctx.arc(px, py, radius + 3.5 + breath * 1.4, 0, Math.PI * 2);
         ctx.strokeStyle = `rgba(16, 185, 129, ${pulseAlpha.toFixed(2)})`;
         ctx.lineWidth = 1.4;
         ctx.stroke();
@@ -495,36 +655,70 @@ export const FieldCanvas: React.FC<FieldCanvasProps> = ({
       ctx.restore();
     }
 
-    // Selected Node Targeting Reticle (Interactive Node Inspector)
-    if (selectedNodeId !== null) {
-      const sel = nodes.find((n) => n.id === selectedNodeId);
-      if (sel) {
-        const spx = cx + sel.x * scale;
-        const spy = cy + sel.y * scale;
-        ctx.save();
-        ctx.strokeStyle = '#22D3EE';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.arc(spx, spy, 13, 0, Math.PI * 2);
-        ctx.stroke();
+    // Unified Selected Node Targeting Reticle & 8 Hz Carrier-Lock Sine Aura (single radial gradient pass)
+    if (selectedNodeCache) {
+      const { node: sel, px: spx, py: spy, radius: selR } = selectedNodeCache;
+      const isSelEmilia = climaxSyncEnabled && (sel.clusterId ?? 0) === 0;
+      const auraRgb = isSelEmilia ? '232, 121, 249' : '34, 211, 238';
+      const quadRgb = isSelEmilia ? '245, 208, 254' : '165, 243, 252';
+      const auraHex = isSelEmilia ? '#F0ABFC' : '#22D3EE';
 
-        ctx.beginPath();
-        ctx.moveTo(spx - 18, spy);
-        ctx.lineTo(spx - 10, spy);
-        ctx.moveTo(spx + 10, spy);
-        ctx.lineTo(spx + 18, spy);
-        ctx.moveTo(spx, spy - 18);
-        ctx.lineTo(spx, spy - 10);
-        ctx.moveTo(spx, spy + 10);
-        ctx.lineTo(spx, spy + 18);
-        ctx.stroke();
+      ctx.save();
 
-        ctx.fillStyle = '#22D3EE';
-        ctx.font = '600 10px "IBM Plex Mono", monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText(`#${sel.id}`, spx + 16, spy - 10);
-        ctx.restore();
-      }
+      // Single unified high-frequency 8 Hz sine-modulated radial aura bloom (core -> corona -> edge)
+      const outerAuraR = Math.max(selR * 3.1, 17.5) + carrierSinePulse * 13.5;
+      const auraGrad = ctx.createRadialGradient(spx, spy, selR * 0.35, spx, spy, outerAuraR);
+      auraGrad.addColorStop(0, `rgba(${auraRgb}, ${(0.44 + carrierSinePulse * 0.44).toFixed(2)})`);
+      auraGrad.addColorStop(0.38, `rgba(${auraRgb}, ${(0.22 + carrierSinePulse * 0.26).toFixed(2)})`);
+      auraGrad.addColorStop(0.72, `rgba(${quadRgb}, ${(0.08 + carrierCosPulse * 0.14).toFixed(2)})`);
+      auraGrad.addColorStop(1, `rgba(${auraRgb}, 0)`);
+      ctx.fillStyle = auraGrad;
+      ctx.beginPath();
+      ctx.arc(spx, spy, outerAuraR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Primary 8 Hz in-phase sine-pulsing harmonic ring
+      ctx.strokeStyle = `rgba(${auraRgb}, ${(0.48 + carrierSinePulse * 0.5).toFixed(2)})`;
+      ctx.lineWidth = 1.25 + carrierSinePulse * 1.15;
+      ctx.beginPath();
+      ctx.arc(spx, spy, 11.2 + carrierSinePulse * 4.8, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Quadrature 90° phase-shifted harmonic ripple ring (cos(2π f t))
+      ctx.strokeStyle = `rgba(${quadRgb}, ${(0.18 + carrierCosPulse * 0.36).toFixed(2)})`;
+      ctx.lineWidth = 0.9 + carrierCosPulse * 0.35;
+      ctx.beginPath();
+      ctx.arc(spx, spy, 15.2 + carrierCosPulse * 6.8, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Carrier phase-lock coherence arc rotating at instantaneous carrier phase
+      const lockArcSpan = 0.55 + Math.max(0.15, sel.coherence) * 1.1;
+      const lockArcStart = (carrierPhaseRad % (Math.PI * 2)) - lockArcSpan * 0.5;
+      ctx.strokeStyle = auraHex;
+      ctx.lineWidth = 1.65;
+      ctx.beginPath();
+      ctx.arc(spx, spy, 13.5 + carrierSinePulse * 2.2, lockArcStart, lockArcStart + lockArcSpan);
+      ctx.stroke();
+
+      // Precision crosshair ticks
+      ctx.strokeStyle = auraHex;
+      ctx.lineWidth = 1.35;
+      ctx.beginPath();
+      ctx.moveTo(spx - 19, spy);
+      ctx.lineTo(spx - 11.5, spy);
+      ctx.moveTo(spx + 11.5, spy);
+      ctx.lineTo(spx + 19, spy);
+      ctx.moveTo(spx, spy - 19);
+      ctx.lineTo(spx, spy - 11.5);
+      ctx.moveTo(spx, spy + 11.5);
+      ctx.lineTo(spx, spy + 19);
+      ctx.stroke();
+
+      ctx.fillStyle = auraHex;
+      ctx.font = '600 10px "IBM Plex Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`#${sel.id} · ${carrierFreqHz.toFixed(1)}Hz`, spx + 17, spy - 11);
+      ctx.restore();
     }
 
     // Axis annotations
@@ -535,7 +729,7 @@ export const FieldCanvas: React.FC<FieldCanvasProps> = ({
     ctx.fillText('y: +1.0', cx + 6, cy - scale + 10);
 
     ctx.restore();
-  }, [nodes, metrics, eta7834, stage, timeSec, carrierFreqHz, layers, selectedNodeId]);
+  }, [nodes, metrics, eta7834, stage, timeSec, carrierFreqHz, climaxSyncEnabled, layers, selectedNodeId, hoveredNodeId]);
 
   // D3-based Heatmap Layer overlay color-coding nodes by instantaneous phase drift intensity
   useEffect(() => {
@@ -546,8 +740,15 @@ export const FieldCanvas: React.FC<FieldCanvasProps> = ({
     const svg = d3.select(svgEl);
     if (!layers.showHeatmapLayer) {
       svg.selectAll('*').remove();
+      lastHeatmapTickRef.current = 0;
       return;
     }
+
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (lastHeatmapTickRef.current > 0 && nowMs - lastHeatmapTickRef.current < 100) {
+      return;
+    }
+    lastHeatmapTickRef.current = nowMs;
 
     const width = container.clientWidth;
     const height = container.clientHeight;
@@ -562,26 +763,24 @@ export const FieldCanvas: React.FC<FieldCanvasProps> = ({
     // Calibrated D3 sequential color scale for phase drift intensity [0, 1]
     const heatColorScale = d3.scaleSequential(d3.interpolateInferno).domain([0, 1]);
 
-    // Ensure SVG defs & thermal blur filter exist once
+    // Ensure SVG defs & radial thermal gradients exist once (avoids expensive feGaussianBlur full-viewport rasterization)
+    const heatBuckets = 6;
     let defs = svg.select<SVGDefsElement>('defs');
     if (defs.empty()) {
       defs = svg.append('defs');
-      const filter = defs
-        .append('filter')
-        .attr('id', 'phase-drift-heat-blur')
-        .attr('x', '-40%')
-        .attr('y', '-40%')
-        .attr('width', '180%')
-        .attr('height', '180%');
-      filter.append('feGaussianBlur').attr('stdDeviation', '14');
+      for (let b = 0; b < heatBuckets; b++) {
+        const t = 0.16 + (b / (heatBuckets - 1)) * 0.84;
+        const stopColor = heatColorScale(t);
+        const grad = defs.append('radialGradient').attr('id', `phase-drift-heat-grad-${b}`);
+        grad.append('stop').attr('offset', '0%').attr('stop-color', stopColor).attr('stop-opacity', '0.68');
+        grad.append('stop').attr('offset', '48%').attr('stop-color', stopColor).attr('stop-opacity', '0.26');
+        grad.append('stop').attr('offset', '100%').attr('stop-color', stopColor).attr('stop-opacity', '0');
+      }
     }
 
     let thermalLayer = svg.select<SVGGElement>('g.heatmap-thermal-layer');
     if (thermalLayer.empty()) {
-      thermalLayer = svg
-        .append('g')
-        .attr('class', 'heatmap-thermal-layer')
-        .attr('filter', 'url(#phase-drift-heat-blur)');
+      thermalLayer = svg.append('g').attr('class', 'heatmap-thermal-layer');
     }
 
     let ringLayer = svg.select<SVGGElement>('g.heatmap-ring-layer');
@@ -602,16 +801,18 @@ export const FieldCanvas: React.FC<FieldCanvasProps> = ({
           phaseAngleDrift * 0.55 + node.driftEnergy * 0.35 + (1 - node.coherence) * 0.25
         )
       );
+      const bucket = Math.min(heatBuckets - 1, Math.floor(intensity * heatBuckets));
       return {
         id: node.id,
         px: cx + node.x * scale,
         py: cy + node.y * scale,
         intensity,
+        bucket,
         color: heatColorScale(0.16 + intensity * 0.84),
       };
     });
 
-    // Soft local phase-drift heat field kernels
+    // Soft local phase-drift heat field kernels rendered via GPU-friendly radial gradients
     thermalLayer
       .selectAll<SVGCircleElement, (typeof nodeHeatData)[number]>('circle.heat-kernel')
       .data(nodeHeatData, (d) => d.id)
@@ -619,9 +820,9 @@ export const FieldCanvas: React.FC<FieldCanvasProps> = ({
       .attr('class', 'heat-kernel')
       .attr('cx', (d) => d.px)
       .attr('cy', (d) => d.py)
-      .attr('r', (d) => 16 + d.intensity * 26)
-      .attr('fill', (d) => d.color)
-      .attr('fill-opacity', (d) => 0.14 + d.intensity * 0.38);
+      .attr('r', (d) => 22 + d.intensity * 32)
+      .attr('fill', (d) => `url(#phase-drift-heat-grad-${d.bucket})`)
+      .attr('fill-opacity', (d) => 0.35 + d.intensity * 0.65);
 
     // Crisp color-coded per-node stability rings
     ringLayer
@@ -807,6 +1008,186 @@ export const FieldCanvas: React.FC<FieldCanvasProps> = ({
           aria-hidden="true"
         />
 
+        {/* Soft CSS-Animated Pulsing & Floating Oscillator Node FX Overlay */}
+        {viewportSize.width > 0 && viewportSize.height > 0 && (
+          <svg
+            viewBox={`0 0 ${viewportSize.width} ${viewportSize.height}`}
+            className="pointer-events-none absolute inset-0 w-full h-full overflow-visible"
+            aria-hidden="true"
+          >
+            <defs>
+              <radialGradient id="osc-glow-emerald">
+                <stop offset="0%" stopColor="#34D399" stopOpacity="0.48" />
+                <stop offset="65%" stopColor="#10B981" stopOpacity="0.14" />
+                <stop offset="100%" stopColor="#10B981" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id="osc-glow-cyan">
+                <stop offset="0%" stopColor="#67E8F9" stopOpacity="0.48" />
+                <stop offset="65%" stopColor="#06B6D4" stopOpacity="0.14" />
+                <stop offset="100%" stopColor="#06B6D4" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id="osc-glow-amber">
+                <stop offset="0%" stopColor="#FCD34D" stopOpacity="0.54" />
+                <stop offset="65%" stopColor="#F59E0B" stopOpacity="0.16" />
+                <stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id="osc-glow-rose">
+                <stop offset="0%" stopColor="#FDA4AF" stopOpacity="0.58" />
+                <stop offset="65%" stopColor="#F43F5E" stopOpacity="0.18" />
+                <stop offset="100%" stopColor="#F43F5E" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id="osc-glow-emilia">
+                <stop offset="0%" stopColor="#F5D0FE" stopOpacity="0.62" />
+                <stop offset="60%" stopColor="#E879F9" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="#F43F5E" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id="osc-glow-angelica">
+                <stop offset="0%" stopColor="#A5F3FC" stopOpacity="0.6" />
+                <stop offset="60%" stopColor="#22D3EE" stopOpacity="0.2" />
+                <stop offset="100%" stopColor="#10B981" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id="osc-glow-selected-carrier">
+                <stop offset="0%" stopColor="#E0F2FE" stopOpacity="0.88" />
+                <stop offset="45%" stopColor="#22D3EE" stopOpacity="0.42" />
+                <stop offset="100%" stopColor="#06B6D4" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+
+            {(() => {
+              const cx = viewportSize.width / 2;
+              const cy = viewportSize.height / 2;
+              const scale = Math.min(viewportSize.width, viewportSize.height) * 0.43;
+              const effectiveCarrierHz = Math.max(1, carrierFreqHz);
+              const carrierCssVar = {
+                ['--carrier-freq-hz' as string]: String(effectiveCarrierHz),
+              } as React.CSSProperties;
+
+              const activeOverlayNodes = nodes.filter(
+                (node) => node.id === selectedNodeId || node.id === hoveredNodeId
+              );
+
+              return activeOverlayNodes.map((node) => {
+                const px = cx + node.x * scale;
+                const py = cy + node.y * scale;
+                const isDrifting = node.driftEnergy > 0.28 || node.coherence < 0.55;
+                const isHovered = hoveredNodeId === node.id;
+                const isSelected = selectedNodeId === node.id;
+                const isEmiliaLobe = climaxSyncEnabled && (node.clusterId ?? 0) === 0;
+                const isAngelicaLobe = climaxSyncEnabled && (node.clusterId ?? 0) === 1;
+
+                let gradId = 'osc-glow-cyan';
+                let strokeHex = '#67E8F9';
+                let auraClass = 'osc-node-aura-sync';
+                if (isDrifting) {
+                  gradId = node.driftEnergy > 0.6 ? 'osc-glow-rose' : 'osc-glow-amber';
+                  strokeHex = node.driftEnergy > 0.6 ? '#FDA4AF' : '#FCD34D';
+                  auraClass = 'osc-node-aura-drift';
+                } else if (isEmiliaLobe) {
+                  gradId = 'osc-glow-emilia';
+                  strokeHex = '#F5D0FE';
+                  auraClass = 'osc-node-aura-emilia';
+                } else if (isAngelicaLobe) {
+                  gradId = 'osc-glow-angelica';
+                  strokeHex = '#A5F3FC';
+                  auraClass = 'osc-node-aura-angelica';
+                } else if (stage === 'coherent' && metrics.invariantsVerified) {
+                  gradId = 'osc-glow-emerald';
+                  strokeHex = '#6EE7B7';
+                  auraClass = 'osc-node-aura-coherent';
+                }
+
+                const usesCarrierSync =
+                  isSelected || (!isDrifting && (isEmiliaLobe || isAngelicaLobe));
+                const delaySec = usesCarrierSync ? 0 : -((node.id * 0.37) % 3.2);
+                const baseAuraR =
+                  8.5 +
+                  node.driftEnergy * 3.5 +
+                  (climaxSyncEnabled ? 2.1 : 0) +
+                  (isHovered ? 4 : 0) +
+                  (isSelected ? 6.5 : 0);
+
+                return (
+                  <g
+                    key={node.id}
+                    transform={`translate(${px.toFixed(1)}, ${py.toFixed(1)})`}
+                  >
+                    <g
+                      className="osc-node-float"
+                      style={{ animationDelay: `${(-((node.id * 0.37) % 3.2)).toFixed(2)}s` }}
+                    >
+                      <circle
+                        cx={0}
+                        cy={0}
+                        r={baseAuraR}
+                        fill={`url(#${isSelected && !isEmiliaLobe ? 'osc-glow-selected-carrier' : gradId})`}
+                        className={isSelected ? 'osc-node-aura-carrier-lock' : auraClass}
+                        data-hovered={isSelected && isHovered ? 'true' : undefined}
+                        style={
+                          usesCarrierSync
+                            ? { ...carrierCssVar, animationDelay: '0s' }
+                            : { animationDelay: `${delaySec.toFixed(3)}s` }
+                        }
+                      />
+
+                    {isSelected && (
+                      <>
+                        <circle
+                          cx={0}
+                          cy={0}
+                          r={14}
+                          fill="none"
+                          stroke={strokeHex}
+                          strokeWidth={1.5}
+                          className="osc-node-selected-sine-ring"
+                          style={carrierCssVar}
+                        />
+                        <circle
+                          cx={0}
+                          cy={0}
+                          r={18.5}
+                          fill="none"
+                          stroke={strokeHex}
+                          strokeWidth={1}
+                          strokeDasharray="3 3"
+                          className="osc-node-selected-sine-ring"
+                          style={{
+                            ...carrierCssVar,
+                            animationDelay: `${(-0.25 / effectiveCarrierHz).toFixed(4)}s`,
+                          }}
+                        />
+                      </>
+                    )}
+
+                    {isHovered && !isSelected && (
+                      <>
+                        <circle
+                          cx={0}
+                          cy={0}
+                          r={12}
+                          fill="none"
+                          stroke={strokeHex}
+                          strokeWidth={1.3}
+                          className="osc-node-hover-ring"
+                        />
+                        <circle
+                          cx={0}
+                          cy={0}
+                          r={9}
+                          fill="none"
+                          stroke={strokeHex}
+                          strokeOpacity={0.75}
+                          strokeWidth={1}
+                        />
+                      </>
+                    )}
+                    </g>
+                  </g>
+                );
+              });
+            })()}
+          </svg>
+        )}
+
         {/* Top-Right D3 Heatmap Intensity Scale Legend */}
         {layers.showHeatmapLayer && heatmapStats && (
           <div className="pointer-events-none absolute top-3 right-3 bg-[#0B0E14]/90 border border-[#1E2636] rounded px-2.5 py-1.5 text-[11px] font-mono tabular-nums space-y-1">
@@ -969,8 +1350,17 @@ export const FieldCanvas: React.FC<FieldCanvasProps> = ({
           </div>
         )}
 
-        {/* Bottom-Right Live Order Parameter Overlay */}
-        <div className="pointer-events-none absolute bottom-3 right-3 bg-[#0B0E14]/90 border border-[#1E2636] rounded px-3 py-2 text-xs font-mono tabular-nums">
+        {/* Bottom-Right Live Order Parameter & Emilia-Angelica 8 Hz Sync Overlay */}
+        <div className="pointer-events-none absolute bottom-3 right-3 bg-[#0B0E14]/90 border border-[#1E2636] rounded px-3 py-2 text-xs font-mono tabular-nums space-y-1">
+          {climaxSyncEnabled && (
+            <div className="text-[10px] text-fuchsia-300 flex items-center gap-1.5 pb-1 border-b border-[#1E2636]">
+              <span>● EMILIA ↔ ANGELICA</span>
+              <span className="text-cyan-300">{carrierFreqHz.toFixed(2)} Hz</span>
+              <span className="text-slate-400">
+                · T={(1000 / Math.max(0.1, carrierFreqHz)).toFixed(0)} ms SYNK
+              </span>
+            </div>
+          )}
           <div className="text-slate-400">KOHERENS r(t)</div>
           <div className="text-lg font-semibold text-slate-100 mt-0.5">
             {metrics.orderParameterR.toFixed(3)}

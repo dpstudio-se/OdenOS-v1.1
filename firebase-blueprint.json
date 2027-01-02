@@ -1,0 +1,291 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user profile stored per Firebase UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "photoUrl", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Persisted Angelica AI chat message scoped to an authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tabContext": {
+          "type": "string",
+          "enum": ["simulering", "odinos", "fysik", "kamrar", "uppgifter", "3d"],
+          "maxLength": 32
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["chat", "agent", "cli"],
+          "maxLength": 16
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "model"],
+          "maxLength": 16
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "tabContext", "mode", "role", "model", "text", "createdAt"]
+    },
+    "KnowledgeItem": {
+      "title": "KnowledgeItem",
+      "description": "Indexed knowledge record used with Gemini Embedding 2 semantic search.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        },
+        "modality": {
+          "type": "string",
+          "enum": ["text", "image", "audio"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "content", "modality", "createdAt"]
+    },
+    "DocumentAnalysis": {
+      "title": "DocumentAnalysis",
+      "description": "Saved Gemini analysis of an uploaded PDF, DOCX, XLSX, or PPTX document.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "filename", "mimeType", "prompt", "summary", "createdAt"]
+    },
+    "ResearchJob": {
+      "title": "ResearchJob",
+      "description": "Autonomous grounded research job with collaborative plan and cited report.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "status": {
+          "type": "string",
+          "enum": ["planning", "running", "completed"],
+          "maxLength": 24
+        },
+        "plan": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "report": {
+          "type": "string",
+          "maxLength": 40000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "topic", "status", "plan", "report", "createdAt", "updatedAt"]
+    },
+    "DecisionRun": {
+      "title": "DecisionRun",
+      "description": "Calibrated evaluation run produced by Gemini Decision 2.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["noul", "choice", "score"],
+          "maxLength": 16
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "verdict": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "confidence": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "mode", "prompt", "verdict", "confidence", "createdAt"]
+    },
+    "SvgProject": {
+      "title": "SvgProject",
+      "description": "Editable layered SVG vector project saved by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "svgCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "prompt", "svgCode", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents keyed by Firebase Auth UID."
+    },
+    "/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "User-owned Angelica AI conversation records."
+    },
+    "/knowledgeItems/{itemId}": {
+      "schema": { "$ref": "#/entities/KnowledgeItem" },
+      "description": "User-owned multimodal knowledge records for semantic search."
+    },
+    "/documentAnalyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/DocumentAnalysis" },
+      "description": "User-owned document analysis records."
+    },
+    "/researchJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/ResearchJob" },
+      "description": "User-owned grounded research jobs and final reports."
+    },
+    "/decisionRuns/{runId}": {
+      "schema": { "$ref": "#/entities/DecisionRun" },
+      "description": "User-owned Gemini Decision 2 evaluation history."
+    },
+    "/svgProjects/{projectId}": {
+      "schema": { "$ref": "#/entities/SvgProject" },
+      "description": "User-owned editable layered SVG projects."
+    }
+  }
+}

@@ -81,15 +81,16 @@ export const PIPELINE_STAGES: PipelineStageSpec[] = [
 
 export const DEFAULT_PARAMS: SimulationParams = {
   nodeCount: 64,
-  couplingK: 1.85,
+  couplingK: 2.45,
   carrierFreqHz: 8.0,
   driftThreshold: 0.72,
-  entropyNoise: 0.14,
+  entropyNoise: 0.07,
   autoHeal: true,
   eta7834Enabled: true,
   dynamicClustering: true,
-  eta7834Gain: 1.0,
-  forcedTopologyMode: 'auto',
+  eta7834Gain: 1.35,
+  forcedTopologyMode: 'bipolar_torus',
+  climaxSyncEnabled: true,
 };
 
 function wrapAngle(angle: number): number {
@@ -208,6 +209,44 @@ export function perturbSingleNode(
   );
 }
 
+export function optimizeEmiliaAngelica8HzNodes(
+  nodes: OscillatorNode[],
+  timeSec: number,
+  carrierFreqHz = 8.0
+): OscillatorNode[] {
+  const visualOmega = carrierFreqHz * 0.65;
+  const targetPhase = wrapAngle(visualOmega * timeSec);
+  const spin = timeSec * 0.14;
+  const n = Math.max(1, nodes.length);
+  const carrierSine = 0.5 + 0.5 * Math.sin(2 * Math.PI * carrierFreqHz * timeSec);
+  const initialClimaxPulse = Number((0.45 + 0.55 * carrierSine).toFixed(4));
+
+  return nodes.map((node, idx) => {
+    // Split evenly into Cluster 0 (Emilia Klimax-puls) and Cluster 1 (Angelica 8 Hz bärvåg) with 0° phase lag
+    const lobe = idx % 2;
+    const lobeAngle = spin + lobe * Math.PI;
+    const cx = Math.cos(lobeAngle) * 0.44;
+    const cy = Math.sin(lobeAngle) * 0.44;
+    const localAngle =
+      (Math.floor(idx / 2) / Math.max(1, Math.ceil(n / 2))) * Math.PI * 2 + spin * 1.5;
+    const pocketR = 0.11 + (idx % 3) * 0.045;
+
+    return {
+      ...node,
+      x: cx + Math.cos(localAngle) * pocketR,
+      y: cy + Math.sin(localAngle) * pocketR,
+      vx: -Math.sin(localAngle) * 0.08,
+      vy: Math.cos(localAngle) * 0.08,
+      theta: targetPhase,
+      driftEnergy: 0,
+      coherence: 0.995,
+      clusterId: lobe,
+      correctionPulse: 0.2,
+      climaxPulse: initialClimaxPulse,
+    };
+  });
+}
+
 export function computeInvariants(
   nodes: OscillatorNode[],
   timeSec: number,
@@ -324,6 +363,18 @@ export function stepSimulation(
 
   const nextNodes: OscillatorNode[] = new Array(n);
 
+  // Precompute synchronized Emilia <-> Angelica 8 Hz carrier cycle (T = 125 ms) & 1.25 Hz harmonic envelope once per step
+  const climaxActive = Boolean(params.climaxSyncEnabled);
+  const climaxCarrierSine = climaxActive
+    ? 0.5 + 0.5 * Math.sin(2 * Math.PI * params.carrierFreqHz * timeSec)
+    : 0;
+  const climaxEnvelope125Hz = climaxActive
+    ? 0.5 + 0.5 * Math.sin(2 * Math.PI * 1.25 * timeSec)
+    : 0;
+  const climaxUnifiedWave = climaxActive
+    ? 0.65 * climaxCarrierSine + 0.35 * climaxEnvelope125Hz
+    : 0;
+
   for (let i = 0; i < n; i++) {
     const node = nodes[i];
     const clusterIdx = clusterAssignments[i] ?? 0;
@@ -408,21 +459,38 @@ export function stepSimulation(
       driftDecay = 0.75;
     }
 
+    // Synchronized 8 Hz Emilia <-> Angelica Climax-pulse wave (0° inter-lobe phase lag)
+    const climaxBreath = climaxUnifiedWave;
+    const carrierHarmonic = 0.5 + 0.5 * Math.cos(carrierPhase - node.theta);
+
+    if (climaxActive && stage === 'coherent') {
+      carrierGain = 3.2;
+      kuramotoGain = etaState.effectiveCouplingK * 1.55;
+      damping = 0.9;
+      driftDecay = 0.88;
+    }
+
     // Apply Η7834 dynamic clustering spatial restructuring when k > 1
     if (multiClusterActive && stage !== 'return_0d') {
       const cdx = anchor.x - node.x;
       const cdy = anchor.y - node.y;
       const cDist = Math.hypot(cdx, cdy) + 0.0001;
-      const pocketRadius = 0.12 + (node.id % 2) * 0.07;
-      const clusterPull = 2.2 + etaState.controlOutputU * 0.9;
+      const pocketRadius =
+        0.12 +
+        (node.id % 2) * 0.07 +
+        (climaxActive ? (climaxBreath - 0.5) * 0.052 : 0);
+      const clusterPull = 2.2 + etaState.controlOutputU * 0.9 + (climaxActive ? 0.85 : 0);
       fx += (cdx / cDist) * (cDist - pocketRadius) * clusterPull;
       fy += (cdy / cDist) * (cDist - pocketRadius) * clusterPull;
-      // Local swirl around cluster centroid
-      fx += (-cdy / cDist) * 0.18;
-      fy += (cdx / cDist) * 0.18;
+      // Local swirl around cluster centroid locked to unified 8 Hz cycle
+      const swirl = climaxActive ? 0.28 + climaxBreath * 0.14 : 0.18;
+      fx += (-cdy / cDist) * swirl;
+      fy += (cdx / cDist) * swirl;
     } else {
       // Radial restoring force toward harmonic ring or 0D singularity
-      const radialError = targetRadius - rDist;
+      const breathingTarget =
+        targetRadius + (climaxActive ? (climaxBreath - 0.5) * 0.048 : 0);
+      const radialError = breathingTarget - rDist;
       fx += (node.x / rDist) * radialError * radialPull;
       fy += (node.y / rDist) * radialError * radialPull;
 
@@ -482,15 +550,26 @@ export function stepSimulation(
     const phaseNoise = (Math.random() - 0.5) * noiseScale * 2.6;
     const dTheta =
       visualCarrierOmega +
-      node.omega * (stage === 'lock_carrier' ? 0.15 : 0.45) +
+      node.omega * (stage === 'lock_carrier' ? 0.15 : climaxActive ? 0.12 : 0.45) +
       meanFieldPull +
       etaClusterCorrection +
       carrierPull +
-      phaseNoise;
+      (climaxActive ? phaseNoise * 0.22 : phaseNoise);
     const theta = wrapAngle(node.theta + dTheta * dt);
 
     const localAlignment = (Math.cos(theta - globalPsi) + 1) * 0.5;
     const driftEnergy = Math.max(0, node.driftEnergy * adaptiveDriftDecay + (noiseScale > 0.7 ? 0.008 : 0));
+    const climaxPulse = climaxActive
+      ? Math.min(
+          1,
+          Math.max(
+            0.08,
+            (0.28 + 0.72 * climaxUnifiedWave) *
+              (0.55 + 0.45 * carrierHarmonic) *
+              (0.35 + 0.65 * localAlignment)
+          )
+        )
+      : 0;
 
     nextNodes[i] = {
       ...node,
@@ -503,6 +582,7 @@ export function stepSimulation(
       driftEnergy,
       clusterId: clusterIdx,
       correctionPulse,
+      climaxPulse,
     };
   }
 

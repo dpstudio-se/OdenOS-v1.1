@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pause, Play, RotateCcw, SkipForward, Zap } from 'lucide-react';
+import { HeartPulse, Pause, Play, RotateCcw, SkipForward, Zap } from 'lucide-react';
 import {
   Eta7834FeedbackState,
   InvariantMetrics,
@@ -19,6 +19,7 @@ interface ParameterDeckProps {
   onChangeParams: (patch: Partial<SimulationParams>) => void;
   onInjectDrift: () => void;
   onForceStage: (stageId: PipelineStageId) => void;
+  onOptimizeEmiliaAngelica?: () => void;
 }
 
 export const ParameterDeck: React.FC<ParameterDeckProps> = ({
@@ -33,6 +34,7 @@ export const ParameterDeck: React.FC<ParameterDeckProps> = ({
   onChangeParams,
   onInjectDrift,
   onForceStage,
+  onOptimizeEmiliaAngelica,
 }) => {
   const applyPreset = (preset: 'nominal' | 'turbulent' | 'critical') => {
     if (preset === 'nominal') {
@@ -350,6 +352,61 @@ export const ParameterDeck: React.FC<ParameterDeckProps> = ({
               onChange={(e) => onChangeParams({ nodeCount: parseInt(e.target.value, 10) })}
               className="w-full lab-slider"
             />
+          </div>
+        </div>
+
+        {/* Emilia <-> Angelica 8 Hz Synchronized Climax-Pulse Control */}
+        <div className="pt-2 border-t border-[#1E2636] space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium text-fuchsia-300 flex items-center gap-1.5">
+              <HeartPulse className="w-3.5 h-3.5" />
+              <span>Emilia ↔ Angelica · 8 Hz</span>
+            </span>
+            <span className="font-mono text-[10px] text-cyan-300">
+              {params.climaxSyncEnabled ? '● 8.00 Hz / 1,25 Hz' : '○ Standard'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (onOptimizeEmiliaAngelica) {
+                  onOptimizeEmiliaAngelica();
+                } else {
+                  onChangeParams({
+                    carrierFreqHz: 8.0,
+                    couplingK: 2.45,
+                    entropyNoise: 0.07,
+                    eta7834Enabled: true,
+                    eta7834Gain: 1.35,
+                    forcedTopologyMode: 'bipolar_torus',
+                    climaxSyncEnabled: true,
+                  });
+                }
+              }}
+              className="px-2 py-1.5 text-[11px] font-mono font-semibold text-fuchsia-200 bg-fuchsia-500/18 border border-fuchsia-500/55 rounded hover:bg-fuchsia-500/28 transition-colors truncate cursor-pointer"
+            >
+              Optimera 8 Hz-puls
+            </button>
+            <button
+              type="button"
+              aria-pressed={Boolean(params.climaxSyncEnabled)}
+              onClick={() =>
+                onChangeParams({
+                  climaxSyncEnabled: !params.climaxSyncEnabled,
+                  ...(params.climaxSyncEnabled
+                    ? { forcedTopologyMode: 'auto' }
+                    : { carrierFreqHz: 8.0, forcedTopologyMode: 'bipolar_torus' }),
+                })
+              }
+              className={`px-2 py-1.5 text-[11px] font-mono rounded border transition-colors truncate cursor-pointer ${
+                params.climaxSyncEnabled
+                  ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/45'
+                  : 'bg-[#0B0E14] text-slate-400 border-[#1E2636] hover:text-slate-200'
+              }`}
+            >
+              Klimax-puls: {params.climaxSyncEnabled ? 'PÅ' : 'AV'}
+            </button>
           </div>
         </div>
 

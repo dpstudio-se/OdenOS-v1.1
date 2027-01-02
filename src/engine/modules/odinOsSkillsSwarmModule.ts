@@ -16,6 +16,8 @@ export interface SharedChatMessage {
   tabContext: AppTabId;
   text: string;
   timestamp: string;
+  model?: string;
+  sources?: Array<{ title: string; url: string }>;
   planSteps?: string[];
   usedSkills?: string[];
   swarmContributions?: SwarmContribution[];
@@ -36,20 +38,30 @@ export const APP_TAB_META: Record<
     shortLabel: 'Simulering',
     summary: 'Fältdynamik, Η7834-klustring, Ω7834-pipeline & realtidstelemetri',
   },
+  karna36912: {
+    label: '3-6-9-12 Kärna',
+    shortLabel: '3-6-9-12',
+    summary: 'Självorganiserande vaken LLM-kärna, bio-sensorer, dubbel feedback-loop & Second Brain',
+  },
   odinos: {
     label: 'OdinOS',
     shortLabel: 'OdinOS',
-    summary: 'Virtuellt skrivbord med fönsterhanterare, CLI, Skills, Swarm & referenser',
+    summary: 'Virtuellt skrivbord med fönsterhanterare, CLI, Skills, Swarm & AI-appar',
   },
-  mobilnod: {
-    label: 'Mobilnod S20',
-    shortLabel: 'Mobilnod',
-    summary: 'Samsung S20 nod (10.10.10.10:8080), 3-6-9-12 självbygge & Core Architecture',
+  '3d': {
+    label: '3D-Lab',
+    shortLabel: '3D-Lab',
+    summary: 'Interaktivt Three.js PBR 3D-instrument för Ω7834-kärna och klusterfält',
   },
   odensvav: {
     label: 'OdensVäv',
     shortLabel: 'OdensVäv',
-    summary: 'Egen open-source Yggdrasil D3-graf över docs/*.md & [[wikilinks]] (TF 1766)',
+    summary: 'Topologisk graf över L0–L3-boxar, orkesterlänkar och A–B–C-spärrar',
+  },
+  mobilnod: {
+    label: 'Mobilnod S20',
+    shortLabel: 'Mobilnod',
+    summary: 'Termux-nod 10.10.10.10 (:3000/:8080/:8178), CJS-status och ?mobile=1-läge',
   },
   fysik: {
     label: 'Fysik & Optimering',
@@ -211,7 +223,7 @@ export const DEFAULT_SWARM_AGENTS: SwarmAgent[] = [
     role: '24-bitars felkorrigering & UPI-spegling',
     domain: 'Domän B / UPI',
     frequencyBand: 'G₂₄ [24,12,8]',
-    enabled: false,
+    enabled: true,
     verifierRole: 'Finder',
   },
   {

@@ -1,10 +1,14 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Atom, Lock } from 'lucide-react';
 import { computeCoreSyncQuantities } from '../../engine/modules/constants';
 
 interface CoreSyncConstantsPanelProps {
   carrierFreqHz: number;
   meanFreqHz: number;
+  timeSec: number;
+  orderParameterR: number;
+  carrierLockError: number;
+  meanPhasePsi: number;
   onSetCarrierFreq: (freqHz: number) => void;
 }
 
@@ -37,6 +41,10 @@ function formatSci(value: number, digits = 4): string {
 export const CoreSyncConstantsPanel: React.FC<CoreSyncConstantsPanelProps> = ({
   carrierFreqHz,
   meanFreqHz,
+  timeSec,
+  orderParameterR,
+  carrierLockError,
+  meanPhasePsi,
   onSetCarrierFreq,
 }) => {
   const [source, setSource] = useState<InspectSource>('live');
@@ -53,6 +61,79 @@ export const CoreSyncConstantsPanel: React.FC<CoreSyncConstantsPanelProps> = ({
   const nominal = computeCoreSyncQuantities(8.0);
   const current = computeCoreSyncQuantities(activeFreq);
   const isAtNominal8 = Math.abs(carrierFreqHz - 8.0) < 0.005;
+
+  // Real-time phase lock computation for smooth visual pulse (harmonic sub-envelope of carrier)
+  const clampedLockErr = Math.max(0, Math.min(1, carrierLockError));
+  const lockQuality = Math.max(
+    0,
+    Math.min(1, orderParameterR * (1 - clampedLockErr * 0.65))
+  );
+  const isLocked = lockQuality >= 0.8 && Math.abs(carrierFreqHz - 8.0) <= 0.35;
+  const isTracking = !isLocked && lockQuality >= 0.55;
+
+  const accentHex = isLocked ? '#10B981' : isTracking ? '#06B6D4' : '#F59E0B';
+  const pulseBoxClass = isLocked
+    ? 'carrier-pulse-locked'
+    : isTracking
+      ? 'carrier-pulse-tracking'
+      : 'carrier-pulse-drift';
+
+  // Smooth carrier phase progression (scaled gracefully so 8 Hz breathes fluidly without harsh strobing)
+  const visualFreq = activeFreq === 1024 ? 8.0 : activeFreq;
+  const carrierPhaseRad = timeSec * visualFreq * 0.65;
+  // Sub-harmonic breathing wave + gentle carrier ripple in [0, 1]
+  const breathWave = 0.5 + 0.5 * Math.sin(timeSec * Math.PI * (visualFreq / 6.0));
+  const microWave = 0.5 + 0.5 * Math.sin(carrierPhaseRad * 2.0);
+  const smoothPulse = 0.72 * breathWave + 0.28 * microWave;
+
+  // Concentric phase-lock resonator geometry
+  const outerHaloRadius = 19 + smoothPulse * (4 + lockQuality * 5);
+  const innerRippleRadius = 11 + ((timeSec * (visualFreq / 8.0) * 0.85) % 1) * 16;
+  const innerRippleOpacity =
+    (1 - ((timeSec * (visualFreq / 8.0) * 0.85) % 1)) * (0.28 + lockQuality * 0.35);
+
+  const refVecX = 32 + Math.cos(carrierPhaseRad) * 20;
+  const refVecY = 32 + Math.sin(carrierPhaseRad) * 20;
+  const fieldVecX = 32 + Math.cos(meanPhasePsi) * (12 + orderParameterR * 8);
+  const fieldVecY = 32 + Math.sin(meanPhasePsi) * (12 + orderParameterR * 8);
+
+  // Dual-wave real-time phase-lock oscilloscope paths (reference 8 Hz carrier vs live field wave)
+  const { refWavePath, fieldWavePath, crestX, crestY } = useMemo(() => {
+    const width = 320;
+    const midY = 26;
+    const ampRef = 15;
+    const ampField = 7 + orderParameterR * 8.5;
+    const phaseLag = clampedLockErr * Math.PI * 0.85;
+    const freqRatio = Math.max(0.65, Math.min(1.4, meanFreqHz / Math.max(0.1, carrierFreqHz)));
+    const steps = 64;
+    const refPts: string[] = [];
+    const fldPts: string[] = [];
+
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      const x = u * width;
+      const thetaRef = u * Math.PI * 4 - carrierPhaseRad * 1.4;
+      const yRef = midY + Math.sin(thetaRef) * ampRef;
+      const thetaField = u * Math.PI * 4 * freqRatio - carrierPhaseRad * 1.4 + phaseLag;
+      const yField = midY + Math.sin(thetaField) * ampField;
+      refPts.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${yRef.toFixed(1)}`);
+      fldPts.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${yField.toFixed(1)}`);
+    }
+
+    const scanU = ((timeSec * (visualFreq / 8.0) * 0.45) % 1);
+    const cx = scanU * width;
+    const cy =
+      midY +
+      Math.sin(scanU * Math.PI * 4 * freqRatio - carrierPhaseRad * 1.4 + phaseLag) *
+        ampField;
+
+    return {
+      refWavePath: refPts.join(' '),
+      fieldWavePath: fldPts.join(' '),
+      crestX: cx,
+      crestY: cy,
+    };
+  }, [carrierFreqHz, carrierPhaseRad, clampedLockErr, meanFreqHz, orderParameterR, timeSec, visualFreq]);
 
   const rows: Array<{
     quantity: string;
@@ -206,6 +287,198 @@ export const CoreSyncConstantsPanel: React.FC<CoreSyncConstantsPanelProps> = ({
               <span>Lås f₀ = 8 Hz</span>
             </button>
           )}
+        </div>
+      </div>
+
+      {/* Smooth Real-Time 8 Hz Carrier Phase-Lock Pulse Visualizer */}
+      <div
+        aria-label="Realtids 8 Hz bärvågssynkronisering och faslåsning"
+        className={`rounded border bg-[#0B0E14] px-3.5 py-2.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-center transition-colors ${pulseBoxClass}`}
+      >
+        {/* Left: Concentric Phase-Lock Resonator */}
+        <div className="md:col-span-4 flex items-center gap-3">
+          <svg
+            width="64"
+            height="64"
+            viewBox="0 0 64 64"
+            className="shrink-0 overflow-visible"
+            aria-hidden="true"
+          >
+            <defs>
+              <radialGradient id="carrierLockGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor={accentHex} stopOpacity={0.28 + smoothPulse * 0.24} />
+                <stop offset="70%" stopColor={accentHex} stopOpacity={0.07 + smoothPulse * 0.08} />
+                <stop offset="100%" stopColor={accentHex} stopOpacity="0" />
+              </radialGradient>
+            </defs>
+
+            {/* Soft breathing radial glow */}
+            <circle cx="32" cy="32" r={outerHaloRadius} fill="url(#carrierLockGlow)" />
+
+            {/* Smoothly expanding phase resonance wave */}
+            <circle
+              cx="32"
+              cy="32"
+              r={innerRippleRadius}
+              fill="none"
+              stroke={accentHex}
+              strokeWidth="1.2"
+              strokeOpacity={innerRippleOpacity}
+            />
+
+            {/* Unit circle reference ring */}
+            <circle
+              cx="32"
+              cy="32"
+              r="20"
+              fill="none"
+              stroke="#1E2636"
+              strokeWidth="1.25"
+            />
+            <circle
+              cx="32"
+              cy="32"
+              r="20"
+              fill="none"
+              stroke={accentHex}
+              strokeWidth="1.5"
+              strokeOpacity={0.35 + smoothPulse * 0.45}
+              strokeDasharray={`${Math.round(lockQuality * 125.6)} 126`}
+              transform="rotate(-90 32 32)"
+            />
+
+            {/* 8 Hz Reference Carrier Vector (dashed cyan) */}
+            <line
+              x1="32"
+              y1="32"
+              x2={refVecX}
+              y2={refVecY}
+              stroke="#94A3B8"
+              strokeWidth="1.25"
+              strokeDasharray="2 2"
+              strokeOpacity="0.85"
+            />
+            <circle cx={refVecX} cy={refVecY} r="2.2" fill="#94A3B8" />
+
+            {/* Live Mean Field Phase Vector Ψ̄ */}
+            <line
+              x1="32"
+              y1="32"
+              x2={fieldVecX}
+              y2={fieldVecY}
+              stroke={accentHex}
+              strokeWidth="2"
+            />
+            <circle cx={fieldVecX} cy={fieldVecY} r="3" fill={accentHex} />
+            <circle cx="32" cy="32" r="2.5" fill="#E2E8F0" />
+          </svg>
+
+          <div className="min-w-0 font-mono">
+            <div className="text-[10px] text-slate-400 uppercase tracking-wider">
+              8 Hz Faslåsningspuls
+            </div>
+            <div
+              className={`text-xs font-semibold mt-0.5 ${
+                isLocked
+                  ? 'text-emerald-400'
+                  : isTracking
+                    ? 'text-cyan-300'
+                    : 'text-amber-400'
+              }`}
+            >
+              {isLocked
+                ? '● FASLÅST I REALTID'
+                : isTracking
+                  ? '◆ SYNKRONISERAR FAS'
+                  : '▲ FASDRIFT DETEKTERAD'}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums truncate">
+              T₀ = {current.periodMs.toFixed(1)} ms · ω = {current.angularFreqRadPerSec.toFixed(2)} rad/s
+            </div>
+          </div>
+        </div>
+
+        {/* Center: Live Dual-Wave Carrier vs Field Oscilloscope */}
+        <div className="md:col-span-5 bg-[#080B10] border border-[#1E2636] rounded px-2.5 py-1.5">
+          <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-0.5">
+            <span>Referens {carrierFreqHz.toFixed(2)} Hz (streckad) vs Fält Ψ̄(t)</span>
+            <span className="tabular-nums text-slate-300">
+              Δφ = {(clampedLockErr * 180).toFixed(1)}°
+            </span>
+          </div>
+          <svg
+            viewBox="0 0 320 52"
+            className="w-full h-[52px] block overflow-visible"
+            aria-hidden="true"
+          >
+            <line
+              x1="0"
+              y1="26"
+              x2="320"
+              y2="26"
+              stroke="#1E2636"
+              strokeWidth="1"
+            />
+            {/* Reference carrier sine wave */}
+            <path
+              d={refWavePath}
+              fill="none"
+              stroke="#64748B"
+              strokeWidth="1.25"
+              strokeDasharray="4 3"
+              strokeOpacity="0.85"
+            />
+            {/* Soft outer glow behind live locked field wave */}
+            <path
+              d={fieldWavePath}
+              fill="none"
+              stroke={accentHex}
+              strokeWidth={3.5 + smoothPulse * 2.5}
+              strokeOpacity={0.14 + smoothPulse * 0.16}
+              strokeLinecap="round"
+            />
+            {/* Crisp live phase-locked wave */}
+            <path
+              d={fieldWavePath}
+              fill="none"
+              stroke={accentHex}
+              strokeWidth="1.75"
+              strokeLinecap="round"
+            />
+            {/* Travelling phase-sync crest pulse */}
+            <circle
+              cx={crestX}
+              cy={crestY}
+              r={5 + smoothPulse * 3.5}
+              fill={accentHex}
+              fillOpacity={0.22 + smoothPulse * 0.18}
+            />
+            <circle cx={crestX} cy={crestY} r="2.6" fill="#E2E8F0" />
+          </svg>
+        </div>
+
+        {/* Right: Real-time Lock Precision Readouts */}
+        <div className="md:col-span-3 grid grid-cols-2 gap-2 font-mono tabular-nums text-[11px]">
+          <div className="bg-[#080B10] border border-[#1E2636] rounded px-2.5 py-1.5">
+            <div className="text-[10px] text-slate-500">FASLÅSNING</div>
+            <div
+              className={`text-sm font-semibold ${
+                isLocked
+                  ? 'text-emerald-400'
+                  : isTracking
+                    ? 'text-cyan-300'
+                    : 'text-amber-400'
+              }`}
+            >
+              {(lockQuality * 100).toFixed(1)}%
+            </div>
+          </div>
+          <div className="bg-[#080B10] border border-[#1E2636] rounded px-2.5 py-1.5">
+            <div className="text-[10px] text-slate-500">KOHERENS r</div>
+            <div className="text-sm font-semibold text-slate-100">
+              {(orderParameterR * 100).toFixed(1)}%
+            </div>
+          </div>
         </div>
       </div>
 

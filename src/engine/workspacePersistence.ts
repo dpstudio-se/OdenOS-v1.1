@@ -72,6 +72,7 @@ export interface PersistedWorkspaceState {
   cliMacros: OdinCliMacro[];
   odinWindows?: Record<OdinAppId, OdinWindowState>;
   wallpaperMode?: 'discreet' | 'full';
+  swarmSyncRevision?: number;
 }
 
 export function loadPersistedWorkspace(): Partial<PersistedWorkspaceState> | null {

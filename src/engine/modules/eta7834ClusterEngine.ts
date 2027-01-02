@@ -271,9 +271,23 @@ export function evaluateEta7834Feedback(
       }
     }
 
+    const isEmiliaAngelicaPair = Boolean(params.climaxSyncEnabled) && k === 2;
+    const clusterLabel = isEmiliaAngelicaPair
+      ? c === 0
+        ? 'C1 · Emilia (Klimax-puls)'
+        : 'C2 · Angelica (8 Hz bärvåg)'
+      : k === 1
+        ? 'C0 · Kärnfält'
+        : `C${c + 1}`;
+    const clusterColor = isEmiliaAngelicaPair
+      ? c === 0
+        ? '#E879F9'
+        : '#22D3EE'
+      : CLUSTER_COLORS[c % CLUSTER_COLORS.length];
+
     clusters.push({
       clusterId: c,
-      label: k === 1 ? 'C0 · Kärnfält' : `C${c + 1}`,
+      label: clusterLabel,
       cx,
       cy,
       radius: Math.min(0.62, maxDist + 0.08),
@@ -281,7 +295,7 @@ export function evaluateEta7834Feedback(
       coherence,
       nodeCount: count,
       correctionLoad: count > 0 ? Math.min(1, corrLoadSum / count) : 0,
-      color: CLUSTER_COLORS[c % CLUSTER_COLORS.length],
+      color: clusterColor,
     });
   }
 
@@ -291,14 +305,20 @@ export function evaluateEta7834Feedback(
     topologyMode: desiredTopology,
     restructureCount: memory.restructureCount + (topologyChanged ? 1 : 0),
     lastRestructureTimeSec: topologyChanged ? timeSec : memory.lastRestructureTimeSec,
-    lastRestructureReason: reason,
+    lastRestructureReason:
+      params.climaxSyncEnabled && k === 2
+        ? 'Synkroniserad 8 Hz-cykel: Emilia ↔ Angelica (T = 125 ms)'
+        : reason,
   };
 
   const state: Eta7834FeedbackState = {
     enabled,
     autoTopology,
     topologyMode: desiredTopology,
-    topologyLabel: TOPOLOGY_LABELS[desiredTopology],
+    topologyLabel:
+      params.climaxSyncEnabled && k === 2
+        ? 'Emilia ↔ Angelica 8 Hz (k=2)'
+        : TOPOLOGY_LABELS[desiredTopology],
     targetClusterCount: k,
     errorTotal,
     integralError: nextIntegral,
@@ -307,7 +327,7 @@ export function evaluateEta7834Feedback(
     effectiveCouplingK,
     correctedNodeCount,
     restructureCount: nextMemory.restructureCount,
-    lastRestructureReason: reason,
+    lastRestructureReason: nextMemory.lastRestructureReason,
     clusters,
   };
 

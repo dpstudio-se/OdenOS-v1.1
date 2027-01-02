@@ -1,5 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, Cpu, Download, Layers, ListChecks, Orbit, Smartphone } from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Download, LogIn, LogOut } from 'lucide-react';
+import { useAuth } from './context/AuthContext';
+import { loadChatMessagesFromDb } from './lib/firebase';
 import { FieldCanvas } from './components/FieldCanvas';
 import { FeedbackFlowchart } from './components/FeedbackFlowchart';
 import {
@@ -14,20 +16,26 @@ import {
   ChatDispatchRequest,
 } from './components/modules/AngelicaOdinChat';
 import { AngelicaQuadralithPanel } from './components/modules/AngelicaQuadralithPanel';
+import { Awake36912CorePanel } from './components/modules/Awake36912CorePanel';
 import { ChambersAndOrchOrPanel } from './components/modules/ChambersAndOrchOrPanel';
 import { CoreSyncConstantsPanel } from './components/modules/CoreSyncConstantsPanel';
 import { DilatonSpiralDnaPanel } from './components/modules/DilatonSpiralDnaPanel';
 import { GovernanceScaleLockPanel } from './components/modules/GovernanceScaleLockPanel';
-import { MobileNodeRoom } from './components/modules/MobileNodeRoom';
-import { OdensVavGraph } from './components/modules/OdensVavGraph';
-import { SimL1BusReadout } from './components/modules/SimL1BusReadout';
+import { LivingZeroControlPanel } from './components/modules/LivingZeroControlPanel';
 import {
   createDefaultOdinWindows,
   OdinCliMacroRequest,
   OdinOsWebOsPanel,
   OdinWindowOpenRequest,
 } from './components/modules/OdinOsWebOsPanel';
+const OdinThreeDLabPanel = lazy(() =>
+  import('./components/modules/OdinThreeDLabPanel').then((m) => ({
+    default: m.OdinThreeDLabPanel,
+  }))
+);
 import { OdinWindowState } from './components/modules/OdinWindowFrame';
+import { UniversalWaveInertiaPanel } from './components/modules/UniversalWaveInertiaPanel';
+import { VortexPearlEmiliaPanel } from './components/modules/VortexPearlEmiliaPanel';
 import { VrAsiCoMirrorPanel } from './components/modules/VrAsiCoMirrorPanel';
 import { buildAngelicaMarkdownReport } from './engine/modules/angelicaQuadralithModule';
 import { computeCoreSyncQuantities } from './engine/modules/constants';
@@ -47,6 +55,7 @@ import {
   DEFAULT_CENSORSHIP_INPUT,
 } from './engine/modules/governanceGatesModule';
 import { buildOdinKernelState } from './engine/modules/odinOsKernelModule';
+import { buildCompleteTF1766Report } from './engine/modules/tf1766ReportBuilder';
 import {
   APP_TAB_META,
   ChatInteractionMode,
@@ -65,6 +74,7 @@ import {
   injectGlobalPhaseDrift,
   injectLocalPerturbation,
   lockSingleNodePhase,
+  optimizeEmiliaAngelica8HzNodes,
   perturbSingleNode,
   PIPELINE_STAGES,
   resizeNodes,
@@ -108,14 +118,20 @@ import {
   TransparencyRecord,
 } from './types/omega7834';
 
+import { MobileNodeS20Panel } from './components/modules/MobileNodeS20Panel';
+import { OdensVavPanel } from './components/modules/OdensVavPanel';
+import { useOdinosLiveTelemetry } from './hooks/useOdinosLiveTelemetry';
+
 const MAX_HISTORY = 160;
 const MAX_OPT_HISTORY = 180;
 
 const PRIMARY_TABS: Array<{ id: AppTabId; label: string }> = [
   { id: 'simulering', label: 'Simulering' },
+  { id: 'karna36912', label: '3-6-9-12 Kärna' },
   { id: 'odinos', label: 'OdinOS' },
-  { id: 'mobilnod', label: 'Mobilnod S20' },
+  { id: '3d', label: '3D-Lab' },
   { id: 'odensvav', label: 'OdensVäv' },
+  { id: 'mobilnod', label: 'Mobilnod S20' },
   { id: 'fysik', label: 'Fysik & Optimering' },
   { id: 'kamrar', label: '5 Kamrar' },
   { id: 'uppgifter', label: 'Uppgiftskö' },
@@ -130,6 +146,14 @@ function createInitialMessages(): SharedChatMessage[] {
       mode: 'chat',
       tabContext: 'simulering',
       text: 'Angelica synkad med Simulering. Η7834-återkoppling och dynamisk nodklustring övervakar fältet i realtid.',
+      timestamp: now,
+    },
+    {
+      id: 6,
+      role: 'model',
+      mode: 'chat',
+      tabContext: 'karna36912',
+      text: '3–6–9–12 Vaken Kärna aktiv: självorganiserande moduler, somatiska bio-sensorer (puls, andning, bäckenbotten, röst) och dubbel feedback-loop mellan sensorer, vaken AI och Second Brain.',
       timestamp: now,
     },
     {
@@ -162,14 +186,6 @@ function createInitialMessages(): SharedChatMessage[] {
       mode: 'chat',
       tabContext: 'uppgifter',
       text: 'Angelica synkad med Uppgiftskö, TF 1766-portarna, RF 10:6/11:14 och Scale Lock 0–10.',
-      timestamp: now,
-    },
-    {
-      id: 6,
-      role: 'model',
-      mode: 'chat',
-      tabContext: 'mobilnod',
-      text: 'Mobilnod S20 (10.10.10.10:8080) ansluten. Bygg nästa mobila ring inifrån och ut med 3→6→9→12 eller inspektera Core Architecture L0–L3.',
       timestamp: now,
     },
   ];
@@ -210,26 +226,70 @@ function mergeOdinWindows(
 }
 
 export default function App() {
+  const { user, authReady, authBusy, signIn, signOut } = useAuth();
   const savedSnapshotRef = useRef(loadPersistedWorkspace());
   const saved = savedSnapshotRef.current;
 
+  const needsSwarmSyncUpgrade = saved?.swarmSyncRevision !== 3;
+
+  const needsClimaxSyncUpgrade = saved?.params?.climaxSyncEnabled === undefined;
   const initialParams: SimulationParams = {
     ...DEFAULT_PARAMS,
     ...(saved?.params ?? {}),
+    ...(needsSwarmSyncUpgrade
+      ? {
+          carrierFreqHz: 8.0,
+          couplingK: Math.max(saved?.params?.couplingK ?? DEFAULT_PARAMS.couplingK, 2.2),
+          eta7834Enabled: true,
+          dynamicClustering: true,
+          autoHeal: true,
+          eta7834Gain: Math.max(saved?.params?.eta7834Gain ?? DEFAULT_PARAMS.eta7834Gain, 1.35),
+          entropyNoise: Math.min(saved?.params?.entropyNoise ?? DEFAULT_PARAMS.entropyNoise, 0.15),
+        }
+      : {}),
+    ...(needsClimaxSyncUpgrade
+      ? {
+          carrierFreqHz: 8.0,
+          couplingK: 2.45,
+          entropyNoise: 0.07,
+          eta7834Enabled: true,
+          dynamicClustering: true,
+          autoHeal: true,
+          eta7834Gain: 1.35,
+          forcedTopologyMode: 'bipolar_torus' as const,
+          climaxSyncEnabled: true,
+        }
+      : {}),
   };
 
-  const [activeTab, setActiveTab] = useState<AppTabId>(() => {
-    if (typeof window !== 'undefined') {
-      const sp = new URLSearchParams(window.location.search);
-      const t = sp.get('tab') as AppTabId | null;
-      if (t && PRIMARY_TABS.some((p) => p.id === t)) return t;
-      if (sp.get('mobile') === '1' || sp.get('app') || sp.get('shell') === 'omarchy') return 'odinos';
+  const urlQueryConfig = (() => {
+    if (typeof window === 'undefined') {
+      return { tab: null as AppTabId | null, mobile: false, omarchyShell: false };
     }
-    return saved?.activeTab ?? 'simulering';
-  });
-  const shellOmarchy =
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('shell') === 'omarchy';
+    const qs = new URLSearchParams(window.location.search);
+    const rawTab = (qs.get('tab') || '').toLowerCase();
+    const mappedTab =
+      rawTab && rawTab in APP_TAB_META ? (rawTab as AppTabId) : null;
+    const rawMobile = (qs.get('mobile') || '').toLowerCase();
+    const mobileFlag =
+      rawMobile === '1' || rawMobile === 'true'
+        ? true
+        : rawMobile === '0' || rawMobile === 'false'
+          ? false
+          : Boolean(
+              window.matchMedia?.('(max-width: 768px)').matches || window.innerWidth <= 768
+            );
+    const omarchyShell = (qs.get('shell') || '').toLowerCase() === 'omarchy';
+    return { tab: mappedTab, mobile: mobileFlag, omarchyShell };
+  })();
+
+  const safeActiveTab: AppTabId =
+    urlQueryConfig.tab ??
+    (saved?.activeTab && saved.activeTab in APP_TAB_META ? saved.activeTab : 'simulering');
+  const [activeTab, setActiveTab] = useState<AppTabId>(safeActiveTab);
+  const [isMobileMode, setIsMobileMode] = useState<boolean>(urlQueryConfig.mobile);
+  const [isOmarchyShell] = useState<boolean>(urlQueryConfig.omarchyShell);
+  const liveTelemetry = useOdinosLiveTelemetry({ isMobileMode });
   const [params, setParams] = useState<SimulationParams>(initialParams);
   const [running, setRunning] = useState<boolean>(true);
   const [stage, setStage] = useState<PipelineStageId>('coherent');
@@ -242,11 +302,18 @@ export default function App() {
     useState<CensorshipTestInput>(DEFAULT_CENSORSHIP_INPUT);
 
   // Shared continuous Angelica AI chat, Skills, Swarm & OdinOS Virtual Desktop state
-  const [chatMessages, setChatMessages] = useState<SharedChatMessage[]>(() =>
-    Array.isArray(saved?.chatMessages) && saved.chatMessages.length > 0
-      ? saved.chatMessages
-      : createInitialMessages()
-  );
+  const [chatMessages, setChatMessages] = useState<SharedChatMessage[]>(() => {
+    const validMessages = Array.isArray(saved?.chatMessages)
+      ? saved.chatMessages.filter(
+          (m): m is SharedChatMessage =>
+            Boolean(m) &&
+            typeof m === 'object' &&
+            typeof m.text === 'string' &&
+            (m.role === 'user' || m.role === 'model')
+        )
+      : [];
+    return validMessages.length > 0 ? validMessages : createInitialMessages();
+  });
   const [chatScopeFilter, setChatScopeFilter] = useState<ChatScopeFilter>(
     saved?.chatScopeFilter ?? 'active'
   );
@@ -255,24 +322,78 @@ export default function App() {
     applySavedSkills(DEFAULT_ODIN_SKILLS, saved?.enabledSkillIds)
   );
   const [swarmAgents, setSwarmAgents] = useState<SwarmAgent[]>(() =>
-    applySavedSwarmAgents(DEFAULT_SWARM_AGENTS, saved?.enabledSwarmIds)
+    needsSwarmSyncUpgrade
+      ? DEFAULT_SWARM_AGENTS.map((a) => ({ ...a, enabled: true }))
+      : applySavedSwarmAgents(DEFAULT_SWARM_AGENTS, saved?.enabledSwarmIds)
   );
   const [swarmTopology, setSwarmTopology] = useState<SwarmTopology>(
-    saved?.swarmTopology ?? 'hierarchical'
+    needsSwarmSyncUpgrade ? 'hierarchical' : saved?.swarmTopology ?? 'hierarchical'
+  );
+  const [lastSwarmSyncSummary, setLastSwarmSyncSummary] = useState<string | null>(
+    '● 6/6 agenter · Hierarkisk 8.00 Hz optimerad'
   );
   const [externalTrigger, setExternalTrigger] = useState<ChatDispatchRequest | null>(null);
 
+  useEffect(() => {
+    if (!authReady || !user) return;
+    let active = true;
+    loadChatMessagesFromDb()
+      .then((records) => {
+        if (!active || records.length === 0) return;
+        const hydrated: SharedChatMessage[] = records.map((rec, idx) => ({
+          id: rec.createdAtMs + idx,
+          role: rec.role,
+          mode: rec.mode,
+          tabContext: rec.tabContext,
+          text: rec.text,
+          model: rec.model,
+          timestamp: new Date(rec.createdAtMs).toLocaleTimeString('sv-SE', { hour12: false }),
+        }));
+        setChatMessages((prev) => {
+          const existingKeys = new Set(prev.map((m) => `${m.role}:${m.text.slice(0, 80)}`));
+          const merged = [...prev];
+          for (const h of hydrated) {
+            const k = `${h.role}:${h.text.slice(0, 80)}`;
+            if (!existingKeys.has(k)) {
+              existingKeys.add(k);
+              merged.push(h);
+            }
+          }
+          return merged.slice(-80);
+        });
+      })
+      .catch((err) => console.error('Failed loading Firestore chat history:', err));
+    return () => {
+      active = false;
+    };
+  }, [authReady, user]);
+
   // Persisted OdinOS desktop layout, editable .dna_minne files & Odysseus CLI macros
-  const [customFiles, setCustomFiles] = useState<Record<string, OdinCustomFile>>(() =>
-    saved?.customFiles && Object.keys(saved.customFiles).length > 0
-      ? saved.customFiles
-      : DEFAULT_CUSTOM_FILES
-  );
-  const [cliMacros, setCliMacros] = useState<OdinCliMacro[]>(() =>
-    Array.isArray(saved?.cliMacros) && saved.cliMacros.length > 0
-      ? saved.cliMacros
-      : DEFAULT_CLI_MACROS
-  );
+  const [customFiles, setCustomFiles] = useState<Record<string, OdinCustomFile>>(() => {
+    if (!saved?.customFiles || typeof saved.customFiles !== 'object') {
+      return DEFAULT_CUSTOM_FILES;
+    }
+    const sanitized: Record<string, OdinCustomFile> = {};
+    for (const [k, v] of Object.entries(saved.customFiles)) {
+      if (v && typeof v === 'object' && typeof v.path === 'string' && typeof v.content === 'string') {
+        sanitized[k] = v;
+      }
+    }
+    return Object.keys(sanitized).length > 0 ? sanitized : DEFAULT_CUSTOM_FILES;
+  });
+  const [cliMacros, setCliMacros] = useState<OdinCliMacro[]>(() => {
+    const validMacros = Array.isArray(saved?.cliMacros)
+      ? saved.cliMacros.filter(
+          (m): m is OdinCliMacro =>
+            Boolean(m) &&
+            typeof m === 'object' &&
+            typeof m.id === 'string' &&
+            typeof m.name === 'string' &&
+            Array.isArray(m.commands)
+        )
+      : [];
+    return validMacros.length > 0 ? validMacros : DEFAULT_CLI_MACROS;
+  });
   const [odinWindows, setOdinWindows] = useState<Record<OdinAppId, OdinWindowState>>(() =>
     mergeOdinWindows(saved?.odinWindows)
   );
@@ -283,8 +404,12 @@ export default function App() {
     null
   );
   const [cliMacroRequest, setCliMacroRequest] = useState<OdinCliMacroRequest | null>(null);
+  const [tf1766ExportedToast, setTf1766ExportedToast] = useState<boolean>(false);
 
-  const initialNodes = createInitialNodes(initialParams.nodeCount);
+  const baseInitialNodes = createInitialNodes(initialParams.nodeCount);
+  const initialNodes = initialParams.climaxSyncEnabled
+    ? optimizeEmiliaAngelica8HzNodes(baseInitialNodes, 0, initialParams.carrierFreqHz)
+    : baseInitialNodes;
   const initialMetrics = computeInvariants(
     initialNodes,
     0,
@@ -322,9 +447,19 @@ export default function App() {
   const [history, setHistory] = useState<TelemetrySample[]>([]);
   const [optHistory, setOptHistory] = useState<OptimizationPoint[]>([]);
   const [records, setRecords] = useState<TransparencyRecord[]>([]);
-  const [tasks, setTasks] = useState<SystemTask[]>(() =>
-    Array.isArray(saved?.tasks) && saved.tasks.length > 0 ? saved.tasks : createInitialTasks()
-  );
+  const [tasks, setTasks] = useState<SystemTask[]>(() => {
+    const validTasks = Array.isArray(saved?.tasks)
+      ? saved.tasks.filter(
+          (t): t is SystemTask =>
+            Boolean(t) &&
+            typeof t === 'object' &&
+            typeof t.id === 'string' &&
+            typeof t.title === 'string' &&
+            typeof t.priorityScore === 'number'
+        )
+      : [];
+    return validTasks.length > 0 ? validTasks : createInitialTasks();
+  });
   const [reprioEvents, setReprioEvents] = useState<ReprioritizationEvent[]>([]);
   const [simEvents, setSimEvents] = useState<SimulationEvent[]>([]);
   const [layers, setLayers] = useState<CanvasLayers>(() => ({
@@ -635,13 +770,15 @@ export default function App() {
   useEffect(() => {
     if (!running) return;
     let frameId = 0;
-    let lastTimestamp = performance.now();
+    let lastCommitTimestamp = performance.now();
 
     const loop = (now: number) => {
-      const rawDt = (now - lastTimestamp) / 1000;
-      lastTimestamp = now;
-      const dt = Math.min(0.04, Math.max(0.005, rawDt));
-      commitFrame(dt);
+      const elapsedMs = now - lastCommitTimestamp;
+      if (elapsedMs >= 32) {
+        lastCommitTimestamp = now;
+        const dt = Math.min(0.05, Math.max(0.01, elapsedMs / 1000));
+        commitFrame(dt);
+      }
       frameId = requestAnimationFrame(loop);
     };
 
@@ -747,6 +884,65 @@ export default function App() {
     );
   };
 
+  const handleOptimizeEmiliaAngelica8Hz = () => {
+    const nextParams: SimulationParams = {
+      ...paramsRef.current,
+      carrierFreqHz: 8.0,
+      couplingK: 2.45,
+      entropyNoise: 0.07,
+      eta7834Enabled: true,
+      dynamicClustering: true,
+      autoHeal: true,
+      eta7834Gain: 1.35,
+      forcedTopologyMode: 'bipolar_torus',
+      climaxSyncEnabled: true,
+    };
+    paramsRef.current = nextParams;
+    setParams(nextParams);
+
+    const aligned = optimizeEmiliaAngelica8HzNodes(
+      nodesRef.current,
+      timeRef.current,
+      8.0
+    );
+    nodesRef.current = aligned;
+    stageRef.current = 'coherent';
+    stageElapsedRef.current = 0;
+    setNodes(aligned);
+    setStage('coherent');
+    setStageElapsed(0);
+    setRunning(true);
+
+    const m = computeInvariants(aligned, timeRef.current, 8.0, 'coherent');
+    const p = derivePhysicsFromField(
+      aligned,
+      m,
+      8.0,
+      'coherent',
+      bkmIntegralRef.current,
+      0.016,
+      actionSRef.current,
+      cycleCounterRef.current,
+      dilatonParamsRef.current.omegaBD,
+      dilatonParamsRef.current.chameleonIndexN,
+      0,
+      censorshipInputRef.current
+    );
+    setMetrics(m);
+    setPhysics(p);
+
+    pushSimEvent(
+      'recovery_complete',
+      'Emilia ↔ Angelica 8 Hz Klimax-puls optimerad',
+      `Synkroniserad bipolär 8.00 Hz-cykel (T=125 ms · 1,25 Hz puls) · r=${m.orderParameterR.toFixed(3)}`,
+      'resolved',
+      timeRef.current,
+      m.orderParameterR,
+      p.causalEntropyNats
+    );
+    runTaskSchedulerTick(m, p, 'coherent', 0.05);
+  };
+
   const handleInjectGlobalDrift = () => {
     const drifted = injectGlobalPhaseDrift(nodesRef.current);
     nodesRef.current = drifted;
@@ -825,7 +1021,10 @@ export default function App() {
   };
 
   const handleReset = () => {
-    const fresh = createInitialNodes(paramsRef.current.nodeCount);
+    const rawFresh = createInitialNodes(paramsRef.current.nodeCount);
+    const fresh = paramsRef.current.climaxSyncEnabled
+      ? optimizeEmiliaAngelica8HzNodes(rawFresh, 0, paramsRef.current.carrierFreqHz)
+      : rawFresh;
     nodesRef.current = fresh;
     stageRef.current = 'coherent';
     stageElapsedRef.current = 0;
@@ -966,11 +1165,83 @@ export default function App() {
     );
   };
 
-  const handleRunSwarmSync = () => {
-    const activeNames = swarmAgents
-      .filter((a) => a.enabled)
+  const handleActivateAllAndSyncHierarchical = () => {
+    const allEnabled = swarmAgents.map((a) => ({ ...a, enabled: true }));
+    setSwarmAgents(allEnabled);
+    setSwarmTopology('hierarchical');
+
+    const optimizedK = Math.max(paramsRef.current.couplingK, 2.2);
+    const optimizedGain = Math.max(paramsRef.current.eta7834Gain, 1.35);
+    const optimizedNoise = Math.min(paramsRef.current.entropyNoise, 0.15);
+
+    handleChangeParams({
+      carrierFreqHz: 8.0,
+      couplingK: optimizedK,
+      eta7834Enabled: true,
+      dynamicClustering: true,
+      autoHeal: true,
+      eta7834Gain: optimizedGain,
+      entropyNoise: optimizedNoise,
+      forcedTopologyMode: 'auto',
+    });
+
+    if (metrics.orderParameterR < 0.92 && stageRef.current !== 'return_0d') {
+      handleForceStage('return_0d');
+    }
+    runTaskSchedulerTick(metrics, physics, stageRef.current, 0.05);
+
+    const syncTimestamp = new Date().toLocaleTimeString('sv-SE', { hour12: false });
+    setLastSwarmSyncSummary(
+      `● Synkad ${syncTimestamp} · 6/6 · K=${optimizedK.toFixed(2)} · 8.00 Hz`
+    );
+
+    pushSimEvent(
+      'recovery_complete',
+      'Hierarkisk Swarm-synk utförd (6/6 agenter)',
+      `Angelica-Core & Odysseus-Router synkade Finder/Verifier · K=${optimizedK.toFixed(2)}, u_η-gain=${optimizedGain.toFixed(2)}, f₀=8.00 Hz`,
+      'resolved',
+      timeRef.current,
+      metrics.orderParameterR,
+      physics.causalEntropyNats
+    );
+
+    const activeNames = allEnabled
       .map((a) => `${a.name} (${a.verifierRole})`)
       .join(', ');
+    setChatMode('agent');
+    setExternalTrigger({
+      id: Date.now(),
+      mode: 'agent',
+      tabContext: activeTab,
+      prompt: `Samtliga 6 swarm-agenter är nu aktiverade och synkroniserade i hierarkisk topologi (K=${optimizedK.toFixed(2)}, Η7834-gain=${optimizedGain.toFixed(2)}, f₀=8.00 Hz): ${activeNames}. Verifiera fältstabilitet, koherens r(t), Ω_Z och TF1766-status.`,
+    });
+  };
+
+  const handleRunSwarmSync = () => {
+    const enabledAgents = swarmAgents.filter((a) => a.enabled);
+    const activeNames = enabledAgents
+      .map((a) => `${a.name} (${a.verifierRole})`)
+      .join(', ');
+
+    // Apply real field stabilization tailored to active swarm topology
+    handleChangeParams({
+      carrierFreqHz: 8.0,
+      eta7834Enabled: true,
+      dynamicClustering: true,
+      couplingK: Math.max(paramsRef.current.couplingK, swarmTopology === 'hierarchical' ? 2.2 : 1.9),
+      eta7834Gain: Math.max(paramsRef.current.eta7834Gain, 1.25),
+      entropyNoise: Math.min(paramsRef.current.entropyNoise, 0.18),
+    });
+    if (metrics.orderParameterR < 0.88) {
+      handleForceStage('return_0d');
+    }
+    runTaskSchedulerTick(metrics, physics, stageRef.current, 0.05);
+
+    const syncTimestamp = new Date().toLocaleTimeString('sv-SE', { hour12: false });
+    setLastSwarmSyncSummary(
+      `● Synkad ${syncTimestamp} · ${enabledAgents.length}/${swarmAgents.length} · ${swarmTopology}`
+    );
+
     setChatMode('agent');
     setExternalTrigger({
       id: Date.now(),
@@ -1056,29 +1327,96 @@ export default function App() {
     setWallpaperMode('discreet');
   }, []);
 
-  const handleExportTF1766 = useCallback(() => {
-    const payload = {
-      protocol: 'TF1766',
-      exportedAt: new Date().toISOString(),
+  const buildLiveTF1766ReportJson = useCallback(() => {
+    const liveInfo12 =
+      ((Math.round(metrics.orderParameterR * 255) & 0xff) << 4) |
+      (Math.round(params.carrierFreqHz) & 0xf);
+    const liveReceived24 = (encodeGolay(liveInfo12) ^ golayErrorMask) >>> 0;
+    const liveKernel = buildOdinKernelState(
+      metrics,
+      physics,
+      stage,
+      params.carrierFreqHz,
+      tasks,
+      customFiles
+    );
+
+    const report = buildCompleteTF1766Report({
       activeTab,
       activeStage: stage,
-      simulationTimeSec: Number(timeSec.toFixed(2)),
-      parameters: params,
-      invariants: metrics,
-      eta7834Feedback: eta7834,
-      derivedPhysics: physics,
-      prioritizedTasks: tasks,
-      recoveryCycles: records,
-      simulationEvents: simEvents,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      stageElapsedSec: stageElapsed,
+      simulationTimeSec: timeSec,
+      running,
+      params,
+      layers,
+      omegaBD,
+      chameleonIndexN,
+      golayErrorMask,
+      infoWord12: liveInfo12,
+      receivedWord24: liveReceived24,
+      censorshipInput,
+      metrics,
+      eta7834,
+      physics,
+      nodes: nodesRef.current,
+      kernel: liveKernel,
+      skills,
+      swarmAgents,
+      swarmTopology,
+      cliMacros,
+      chatMode,
+      chatScopeFilter,
+      chatMessageCount: chatMessages.length,
+      tasks,
+      reprioEvents,
+      records,
+      simEvents,
+      liveTelemetry,
+    });
+
+    return JSON.stringify(report, null, 2);
+  }, [
+    activeTab,
+    censorshipInput,
+    chameleonIndexN,
+    chatMessages.length,
+    chatMode,
+    chatScopeFilter,
+    cliMacros,
+    customFiles,
+    eta7834,
+    golayErrorMask,
+    layers,
+    liveTelemetry,
+    metrics,
+    omegaBD,
+    params,
+    physics,
+    records,
+    reprioEvents,
+    running,
+    simEvents,
+    skills,
+    stage,
+    stageElapsed,
+    swarmAgents,
+    swarmTopology,
+    tasks,
+    timeSec,
+  ]);
+
+  const handleExportTF1766 = useCallback(() => {
+    const jsonText = buildLiveTF1766ReportJson();
+    const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `tf1766-omega7834-${Date.now()}.json`;
+    link.download = `tf1766-kompatibilitetsrapport-${Date.now()}.json`;
     link.click();
     URL.revokeObjectURL(url);
-  }, [activeTab, eta7834, metrics, params, physics, records, simEvents, stage, tasks, timeSec]);
+    setTf1766ExportedToast(true);
+    window.setTimeout(() => setTf1766ExportedToast(false), 3000);
+  }, [buildLiveTF1766ReportJson]);
 
   const handleExportPhysicsMarkdown = useCallback(() => {
     const syncQ = computeCoreSyncQuantities(params.carrierFreqHz);
@@ -1094,6 +1432,14 @@ export default function App() {
       `| Quantum energy (E) | hf | ${syncQ.quantumEnergyJ.toExponential(4)} J |`,
       `| Mass-equivalent (m_eq) | hf/c² | ${syncQ.massEquivalentKg.toExponential(4)} kg |`,
       `| Vacuum wavelength (λ) | c/f | ${syncQ.vacuumWavelengthM.toExponential(4)} m (${syncQ.vacuumWavelengthKm.toFixed(1)} km) |`,
+      '',
+      `## Complex Wavefunction & Universal Inertia Law`,
+      `- **Wavefunction:** ψ(r, t) = A(r) · e^(i(k·r − ωt)), ω = ${syncQ.angularFreqRadPerSec.toFixed(4)} rad/s, T = ${syncQ.periodMs.toFixed(2)} ms`,
+      `- **Zero-point energy (E₀ = ½ℏω):** ${(0.5 * syncQ.quantumEnergyJ).toExponential(4)} J`,
+      `- **Universal Response Law:** X(t) = X_max · (1 − e^(−t/τ))`,
+      `- **1. Digital / AI System:** τ ≈ 10 s (t₅₀ = 6.9 s, 3τ = 30 s)`,
+      `- **2. Thermodynamic System:** τ ≈ 4 min / 240 s (t₅₀ = 166 s, 3τ = 12 min)`,
+      `- **3. Biological System:** τ ≈ 15 min / 900 s (t₅₀ = 624 s, 3τ = 45 min)`,
       '',
       `## Η7834 Dynamisk Nodklustring`,
       `- **Topologi:** ${eta7834.topologyLabel} (k=${eta7834.targetClusterCount}, manuellt läge=${params.forcedTopologyMode})`,
@@ -1231,6 +1577,7 @@ export default function App() {
         cliMacros,
         odinWindows,
         wallpaperMode,
+        swarmSyncRevision: 3,
       });
     }, 450);
     return () => window.clearTimeout(timer);
@@ -1269,9 +1616,9 @@ export default function App() {
   const receivedWord24 = (encodeGolay(infoWord12) ^ golayErrorMask) >>> 0;
 
   return (
-    <div className={shellOmarchy ? "h-dvh overflow-hidden bg-[#080B10] text-slate-100 flex flex-col" : "min-h-screen bg-[#0B0E14] text-slate-100 flex flex-col"}>
+    <div className="min-h-screen bg-[#0B0E14] text-slate-100 flex flex-col">
       {/* Top Bar Contract: Brand Wordmark — 5 Primary Tabs — 1 Primary Action */}
-      <header className={shellOmarchy ? "hidden" : "border-b border-[#1E2636] bg-[#0B0E14] sticky top-0 z-40"}>
+      <header className="border-b border-[#1E2636] bg-[#0B0E14] sticky top-0 z-40">
         <div className="max-w-[1600px] mx-auto px-4 lg:px-6 h-14 flex items-center justify-between gap-4 lg:gap-8">
           <button
             type="button"
@@ -1283,7 +1630,7 @@ export default function App() {
 
           <nav
             aria-label="Huvudflikar"
-            className="hidden md:flex items-center gap-1 sm:gap-2 overflow-x-auto"
+            className="flex items-center gap-1 sm:gap-2 overflow-x-auto"
           >
             {PRIMARY_TABS.map((tab) => {
               const isCurrent = activeTab === tab.id;
@@ -1305,26 +1652,78 @@ export default function App() {
             })}
           </nav>
 
-          <div className="shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            {authReady &&
+              (user ? (
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void signOut()}
+                  title={`Inloggad som ${user.displayName || user.email || 'Användare'} — klicka för att logga ut`}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-mono text-slate-200 bg-[#111620] border border-[#1E2636] rounded hover:border-cyan-500/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5 text-cyan-300" />
+                  <span className="hidden md:inline max-w-[110px] truncate">
+                    {user.displayName?.split(' ')[0] || 'Konto'}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void signIn()}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-mono text-slate-200 bg-[#111620] border border-[#1E2636] rounded hover:border-cyan-500/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5 text-cyan-300" />
+                  <span className="hidden sm:inline">Logga in</span>
+                </button>
+              ))}
+
             <button
               type="button"
               onClick={handleExportTF1766}
               className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium bg-cyan-500 text-slate-950 rounded hover:bg-cyan-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Exportera TF1766</span>
+              <span className="hidden sm:inline">
+                {tf1766ExportedToast ? '● TF1766 JSON sparad' : 'Exportera TF1766'}
+              </span>
             </button>
           </div>
         </div>
+        {isOmarchyShell && (
+          <div className="border-t border-[#1E2636] bg-[#0F141D] px-4 lg:px-6 py-1 text-[11px] font-mono text-slate-300 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              OMARCHY SHELL (?shell=omarchy) · ID=odenos · 0 Omarchy-paket · Read-only /usr/share/omarchy/
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsMobileMode((v) => !v)}
+                className="px-2 py-0.5 border border-[#1E2636] text-emerald-300 hover:border-emerald-500/50 cursor-pointer"
+              >
+                {isMobileMode ? 'Mobilläge PÅ (?mobile=1)' : 'Mobilläge AV'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('mobilnod')}
+                className="px-2 py-0.5 border border-[#1E2636] text-cyan-300 hover:border-cyan-500/50 cursor-pointer"
+              >
+                Mobilnod S20
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Main Workspace */}
-      <main className={shellOmarchy ? `flex-1 min-h-0 w-full flex flex-col ${activeTab === 'odinos' ? 'overflow-hidden' : 'overflow-auto'}` : "flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-4 lg:px-6 py-3 sm:py-4 pb-24 md:pb-4 space-y-4"}>
-        {/* Compact Precision Telemetry Ribbon */}
-        <section
-          aria-label="Systemstatus"
-          className={`bg-[#111620] border border-[#1E2636] px-4 py-2.5 grid grid-cols-2 md:grid-cols-6 gap-4 items-center ${shellOmarchy ? "rounded-none border-x-0 border-t-0 shrink-0" : "rounded-md"}`}
-        >
+      <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 lg:px-6 py-4 space-y-4">
+        {/* Compact Precision Telemetry Ribbon (hidden in full-screen 3D-Lab) */}
+        {activeTab !== '3d' && (
+          <section
+            aria-label="Systemstatus"
+            className="bg-[#111620] border border-[#1E2636] rounded-md px-4 py-2.5 grid grid-cols-2 md:grid-cols-6 gap-4 items-center"
+          >
           <div>
             <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
               Tillstånd VR-ASI-CO
@@ -1390,36 +1789,14 @@ export default function App() {
               Aktiv flik · Tid
             </div>
             <div className="text-sm font-mono font-semibold text-slate-100 mt-0.5 tabular-nums truncate">
-              {APP_TAB_META[activeTab].shortLabel} · {timeSec.toFixed(1)}s
+              {APP_TAB_META[activeTab]?.shortLabel ?? activeTab} · {timeSec.toFixed(1)}s
             </div>
           </div>
         </section>
-
-        {shellOmarchy && (
-          <nav aria-label="OdenOS-moduler" className="shrink-0 flex items-center gap-1 px-3 py-1 bg-[#0B0F17] border-b border-[#1E2636] overflow-x-auto">
-            {PRIMARY_TABS.map((tab) => {
-              const isCurrent = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  aria-current={isCurrent ? 'page' : undefined}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`px-2.5 py-1 text-[11px] font-mono rounded whitespace-nowrap cursor-pointer ${
-                    isCurrent
-                      ? 'bg-cyan-500/18 text-cyan-200 border border-cyan-500/50'
-                      : 'text-slate-400 border border-transparent hover:text-slate-100'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </nav>
         )}
 
-        {/* Contextual Docked Angelica Chat on the 4 Focused Non-OdinOS Tabs */}
-        {activeTab !== 'odinos' && (
+        {/* Contextual Docked Angelica Chat on Focused Non-OdinOS / Non-3D Tabs */}
+        {activeTab !== 'odinos' && activeTab !== '3d' && (
           <AngelicaOdinChat
             variant="dock"
             activeTab={activeTab}
@@ -1451,6 +1828,59 @@ export default function App() {
         {activeTab === 'simulering' && (
           <div className="space-y-4">
             <section
+              aria-label="Odins Öga och Orkester live-telemetri"
+              className="bg-[#111620] border border-[#1E2636] rounded-md px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs font-mono tabular-nums"
+            >
+              <div className="flex flex-wrap items-center gap-4">
+                <span
+                  className={
+                    liveTelemetry.status === 'live'
+                      ? 'text-emerald-400'
+                      : liveTelemetry.status === 'degraded'
+                        ? 'text-amber-400'
+                        : 'text-slate-400'
+                  }
+                >
+                  {liveTelemetry.status === 'live'
+                    ? '● ODINS ÖGA / ORKESTER LIVE (READ-ONLY)'
+                    : liveTelemetry.status === 'degraded'
+                      ? '▲ ODINS ÖGA DELVIS FALLBACK'
+                      : '○ ODINS ÖGA OFFLINE FALLBACK'}
+                </span>
+                <span className="text-slate-300">
+                  Bärvåg: {liveTelemetry.odinsEye?.carrier_hz?.toFixed(3) ?? '8.000'} Hz /{' '}
+                  {liveTelemetry.odinsEye?.carrier_hz
+                    ? (1000 / liveTelemetry.odinsEye.carrier_hz).toFixed(1)
+                    : '125.0'}{' '}
+                  ms
+                </span>
+                <span className="text-cyan-300">
+                  Orkester: {liveTelemetry.orchestra?.total_events ?? 0} ev ·{' '}
+                  {liveTelemetry.orchestra?.total_saved_cloud_tokens ?? 0} sp. tok ·{' '}
+                  {liveTelemetry.orchestra?.chain?.valid ? 'SHA OK' : 'CHECK'}
+                </span>
+                <span className="text-slate-400">
+                  Agenter: {liveTelemetry.agents?.agents?.length ?? 0} · [DER]/[SYM] · assigns_est: false
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void liveTelemetry.refresh()}
+                  className="px-2 py-0.5 border border-[#1E2636] text-slate-300 hover:border-cyan-500/50 hover:text-cyan-300 cursor-pointer"
+                >
+                  Uppdatera
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('odensvav')}
+                  className="px-2 py-0.5 border border-[#1E2636] text-cyan-300 hover:border-cyan-500/50 cursor-pointer"
+                >
+                  Öppna OdensVäv
+                </button>
+              </div>
+            </section>
+            <section
               id="simulering"
               className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch"
             >
@@ -1467,6 +1897,7 @@ export default function App() {
                   onChangeParams={handleChangeParams}
                   onInjectDrift={handleInjectGlobalDrift}
                   onForceStage={handleForceStage}
+                  onOptimizeEmiliaAngelica={handleOptimizeEmiliaAngelica8Hz}
                 />
               </div>
 
@@ -1478,6 +1909,7 @@ export default function App() {
                   stage={stage}
                   timeSec={timeSec}
                   carrierFreqHz={params.carrierFreqHz}
+                  climaxSyncEnabled={Boolean(params.climaxSyncEnabled)}
                   layers={layers}
                   onToggleLayer={(key) => setLayers((prev) => ({ ...prev, [key]: !prev[key] }))}
                   onPerturbAt={handlePerturbAt}
@@ -1497,8 +1929,6 @@ export default function App() {
                 />
               </div>
             </section>
-
-            <SimL1BusReadout />
 
             {/* Η7834 Dynamic Node Clustering & Adaptive Error Correction Strip */}
             <section className="bg-[#111620] border border-[#1E2636] rounded-md p-4 space-y-3">
@@ -1585,10 +2015,11 @@ export default function App() {
             onToggleSwarmAgent={handleToggleSwarmAgent}
             onChangeSwarmTopology={setSwarmTopology}
             onRunSwarmSync={handleRunSwarmSync}
+            onActivateAllAndSyncHierarchical={handleActivateAllAndSyncHierarchical}
+            lastSwarmSyncSummary={lastSwarmSyncSummary}
             externalTrigger={externalTrigger}
             windows={odinWindows}
             onChangeWindows={setOdinWindows}
-            fillScreen={shellOmarchy}
             wallpaperMode={wallpaperMode}
             onChangeWallpaperMode={setWallpaperMode}
             onSaveVfsFile={handleSaveVfsFile}
@@ -1603,31 +2034,83 @@ export default function App() {
             onTriggerDrift={handleInjectGlobalDrift}
             onTriggerHeal={() => handleForceStage('return_0d')}
             onForceReprioritize={() => runTaskSchedulerTick(metrics, physics, stage, 0.05)}
+            climaxSyncEnabled={Boolean(params.climaxSyncEnabled)}
+            onOptimizeEmiliaAngelica={handleOptimizeEmiliaAngelica8Hz}
+            onAskAngelica={(prompt) => {
+              setChatMode('chat');
+              setExternalTrigger({
+                id: Date.now(),
+                mode: 'chat',
+                tabContext: 'odinos',
+                prompt,
+              });
+            }}
           />
         )}
 
-        {activeTab === 'odensvav' && <OdensVavGraph />}
-
-        {/* TAB 2B: MOBILNOD S20 (DEDIKERAT RUM I HUVUDPANELEN) */}
-        {activeTab === 'mobilnod' && (
-          <MobileNodeRoom
+        {/* TAB 1B: 3-6-9-12 SJÄLVORGANISERANDE VAKEN KÄRNA & DUBBEL FEEDBACK-LOOP */}
+        {activeTab === 'karna36912' && (
+          <Awake36912CorePanel
             kernel={odinKernel}
+            tasks={tasks}
+            eta7834={eta7834}
             metrics={metrics}
             physics={physics}
-            eta7834={eta7834}
-            tasks={tasks}
-            enabledSkillCount={skills.filter((s) => s.enabled).length}
-            totalSkillCount={skills.length}
-            enabledSwarmCount={swarmAgents.filter((a) => a.enabled).length}
-            totalSwarmCount={swarmAgents.length}
-            onOpenOdinApp={(appId) => {
-              setActiveTab('odinos');
-              setWindowOpenRequest({ id: Date.now(), windowId: appId });
-            }}
-            onNavigateTab={setActiveTab}
+            params={params}
+            timeSec={timeSec}
+            onApplyFieldCalibration={handleChangeParams}
+            onSyncSecondBrainFile={(path, description, content) =>
+              handleSaveVfsFile(path, content, description)
+            }
+            onExecuteToolActions={handleExecuteAgentTools}
+            onOptimizeEmiliaAngelica={handleOptimizeEmiliaAngelica8Hz}
             onTriggerDrift={handleInjectGlobalDrift}
             onTriggerHeal={() => handleForceStage('return_0d')}
             onForceReprioritize={() => runTaskSchedulerTick(metrics, physics, stage, 0.05)}
+          />
+        )}
+
+        {/* TAB 2B: 3D-LAB (THREE.JS PBR INSTRUMENT) */}
+        {activeTab === '3d' && (
+          <Suspense
+            fallback={
+              <div className="bg-[#0B0E14] border border-[#1E2636] p-6 text-xs font-mono text-cyan-300">
+                Laddar 3D-Lab (Three.js PBR · CUV Ω_1766 / Ω7834)...
+              </div>
+            }
+          >
+            <OdinThreeDLabPanel
+              nodes={nodes}
+              metrics={metrics}
+              params={params}
+              eta7834={eta7834}
+              isMobileMode={isMobileMode}
+              onToggleMobileMode={() => setIsMobileMode((v) => !v)}
+              liveTelemetry={liveTelemetry}
+              onTriggerDrift={handleInjectGlobalDrift}
+              onTriggerHeal={() => handleForceStage('return_0d')}
+              onOptimizeEmiliaAngelica={handleOptimizeEmiliaAngelica8Hz}
+            />
+          </Suspense>
+        )}
+
+        {/* TAB 2C: ODENSVÄV (TOPOLOGY GRAPH & L0–L3 INSPECTOR) */}
+        {activeTab === 'odensvav' && (
+          <OdensVavPanel
+            telemetry={liveTelemetry}
+            onOpenThreeDLab={() => setActiveTab('3d')}
+            onOpenMobileNode={() => setActiveTab('mobilnod')}
+          />
+        )}
+
+        {/* TAB 2D: MOBILNOD S20 (TERMUX NODE & ?mobile=1 CONTROLS) */}
+        {activeTab === 'mobilnod' && (
+          <MobileNodeS20Panel
+            telemetry={liveTelemetry}
+            isMobileMode={isMobileMode}
+            onToggleMobileMode={() => setIsMobileMode((v) => !v)}
+            isOmarchyShell={isOmarchyShell}
+            onOpenThreeDLab={() => setActiveTab('3d')}
           />
         )}
 
@@ -1637,7 +2120,34 @@ export default function App() {
             <CoreSyncConstantsPanel
               carrierFreqHz={params.carrierFreqHz}
               meanFreqHz={physics.meanFreqHz}
+              timeSec={timeSec}
+              orderParameterR={metrics.orderParameterR}
+              carrierLockError={metrics.carrierLockError}
+              meanPhasePsi={metrics.meanPhasePsi}
               onSetCarrierFreq={(nextFreq) => handleChangeParams({ carrierFreqHz: nextFreq })}
+            />
+            <UniversalWaveInertiaPanel
+              carrierFreqHz={params.carrierFreqHz}
+              metrics={metrics}
+              physics={physics}
+              timeSec={timeSec}
+              onSetCarrierFreq={(nextFreq) => handleChangeParams({ carrierFreqHz: nextFreq })}
+              onOptimizeEmiliaAngelica={handleOptimizeEmiliaAngelica8Hz}
+            />
+            <LivingZeroControlPanel carrierFreqHz={params.carrierFreqHz} />
+            <VortexPearlEmiliaPanel
+              carrierFreqHz={params.carrierFreqHz}
+              climaxSyncEnabled={Boolean(params.climaxSyncEnabled)}
+              onSyncOscillators8Hz={handleOptimizeEmiliaAngelica8Hz}
+              onAskAngelica={(prompt) => {
+                setChatMode('chat');
+                setExternalTrigger({
+                  id: Date.now(),
+                  mode: 'chat',
+                  tabContext: 'fysik',
+                  prompt,
+                });
+              }}
             />
             <OptimizationStatusModule
               physics={physics}
@@ -1689,6 +2199,37 @@ export default function App() {
             <GovernanceScaleLockPanel
               governanceScaleLock={physics.governanceScaleLock}
               censorshipInput={censorshipInput}
+              holdWriteMasterSeal={physics.angelicaQuadralith.holdWriteMasterSeal}
+              shadowIndexIOff={physics.angelicaQuadralith.shadowIndexIOff}
+              onExportTF1766Report={handleExportTF1766}
+              getTF1766ReportJson={buildLiveTF1766ReportJson}
+              onRunFullAudit={(auditResult) => {
+                pushSimEvent(
+                  auditResult.fullyCompliant ? 'recovery_complete' : 'drift_occurrence',
+                  auditResult.fullyCompliant
+                    ? 'TF1766-kompatibilitetsrevision godkänd'
+                    : 'TF1766-kompatibilitetsrevision fann avvikelse',
+                  `${auditResult.regulatoryPortsOpenCount}/${auditResult.regulatoryPortsTotal} portar öppna · Matris ${auditResult.blackBoxAudit.passedMatrixChecks}/${auditResult.blackBoxAudit.total} · Scale Lock ${auditResult.scaleLockScore}/10 · I_off=${auditResult.shadowIndexIOff.toFixed(3)}`,
+                  auditResult.fullyCompliant ? 'resolved' : 'warning',
+                  timeRef.current,
+                  metrics.orderParameterR,
+                  physics.causalEntropyNats
+                );
+              }}
+              onOpenAllPorts={() => {
+                if (stageRef.current !== 'coherent') {
+                  handleOptimizeEmiliaAngelica8Hz();
+                }
+                pushSimEvent(
+                  'recovery_complete',
+                  'Samtliga TF1766-portar öppnade för insyn',
+                  'Förhandsfilter inaktiverat (H_ut > 0) · FEU-gränsflagga nollställd · Full transparens återställd',
+                  'resolved',
+                  timeRef.current,
+                  metrics.orderParameterR,
+                  physics.causalEntropyNats
+                );
+              }}
               onChangeCensorshipInput={(nextInput) => {
                 setCensorshipInput(nextInput);
                 censorshipInputRef.current = nextInput;
@@ -1723,44 +2264,6 @@ export default function App() {
           </div>
         )}
       </main>
-
-      {/* Fixed Mobile Bottom Navigation Bar (< 768px · Touch-First Safe Area) */}
-      <nav
-        aria-label="Mobil huvudmeny"
-        className="md:hidden fixed inset-x-0 bottom-0 z-50 border-t border-[#1E2636] bg-[#0B0E14]/95 backdrop-blur-md px-2 pt-1.5"
-        style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom, 0px))' }}
-      >
-        <div className="grid grid-cols-6 gap-1">
-          {(
-            [
-              { id: 'mobilnod' as AppTabId, label: 'Nod S20', icon: <Smartphone className="w-4 h-4" /> },
-              { id: 'odinos' as AppTabId, label: 'OdenOS', icon: <Cpu className="w-4 h-4" /> },
-              { id: 'simulering' as AppTabId, label: 'Sim', icon: <Activity className="w-4 h-4" /> },
-              { id: 'fysik' as AppTabId, label: 'Fysik', icon: <Layers className="w-4 h-4" /> },
-              { id: 'kamrar' as AppTabId, label: 'Kamrar', icon: <Orbit className="w-4 h-4" /> },
-              { id: 'uppgifter' as AppTabId, label: 'Kö', icon: <ListChecks className="w-4 h-4" /> },
-            ] as const
-          ).map((item) => {
-            const isCurrent = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-current={isCurrent ? 'page' : undefined}
-                onClick={() => setActiveTab(item.id)}
-                className={`mobile-touch-target flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-mono transition-colors cursor-pointer ${
-                  isCurrent
-                    ? 'bg-cyan-500/18 text-cyan-300 border border-cyan-500/45'
-                    : 'text-slate-400 border border-transparent hover:text-slate-200'
-                }`}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
     </div>
   );
 }

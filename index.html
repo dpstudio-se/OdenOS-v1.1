@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="sv" class="dark">
+<html lang="sv" class="dark" style="background-color: #0b0e14; color: #f1f5f9;">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#0B0E14" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <title>OdenOS v1.1 · Ω7834 Självorganiserande System</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%230B0E14'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%2322D3EE' stroke-width='3'/%3E%3Ctext x='32' y='41' text-anchor='middle' font-family='monospace' font-size='28' font-weight='700' fill='%2322D3EE'%3E%CE%A9%3C/text%3E%3C/svg%3E"
+    />
+    <title>Ω7834 Självorganiserande System</title>
     <meta
       name="description"
       content="Interaktiv simulering och övervakningskonsol för självorganiserande fältdynamik med Ω7834 feedback-loop, 8 Hz bärvågssynkronisering och TF1766-transparens."
@@ -27,7 +27,10 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#0B0E14] text-slate-100 antialiased selection:bg-cyan-500/25 selection:text-cyan-200">
+  <body
+    class="bg-[#0B0E14] text-slate-100 antialiased selection:bg-cyan-500/25 selection:text-cyan-200"
+    style="background-color: #0b0e14; color: #f1f5f9;"
+  >
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

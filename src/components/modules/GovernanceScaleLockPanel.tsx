@@ -1,24 +1,111 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
+import { Check, Code2, Copy, Download, ShieldCheck, Unlock } from 'lucide-react';
 import {
   CensorshipOriginType,
   CensorshipTestInput,
   GovernanceAndScaleLockState,
+  runFullTf1766CompatibilityAudit,
+  TF1766CompatibilityAuditResult,
 } from '../../engine/modules/governanceGatesModule';
 
 interface GovernanceScaleLockPanelProps {
   governanceScaleLock: GovernanceAndScaleLockState;
   censorshipInput: CensorshipTestInput;
   onChangeCensorshipInput: (next: CensorshipTestInput) => void;
+  onExportTF1766Report?: () => void;
+  getTF1766ReportJson?: () => string;
+  holdWriteMasterSeal?: boolean;
+  shadowIndexIOff?: number;
+  onRunFullAudit?: (result: TF1766CompatibilityAuditResult) => void;
+  onOpenAllPorts?: () => void;
 }
 
 export const GovernanceScaleLockPanel: React.FC<GovernanceScaleLockPanelProps> = ({
   governanceScaleLock,
   censorshipInput,
   onChangeCensorshipInput,
+  onExportTF1766Report,
+  getTF1766ReportJson,
+  holdWriteMasterSeal = true,
+  shadowIndexIOff = 0,
+  onRunFullAudit,
+  onOpenAllPorts,
 }) => {
+  const [showJsonPreview, setShowJsonPreview] = useState<boolean>(false);
+  const [jsonSnapshot, setJsonSnapshot] = useState<string>('');
+  const [downloadedNotice, setDownloadedNotice] = useState<boolean>(false);
+  const [copiedNotice, setCopiedNotice] = useState<boolean>(false);
+  const [lastAuditRun, setLastAuditRun] = useState<TF1766CompatibilityAuditResult | null>(null);
+  const [auditPulseNotice, setAuditPulseNotice] = useState<boolean>(false);
+
+  const liveAudit = useMemo(
+    () =>
+      runFullTf1766CompatibilityAudit(
+        governanceScaleLock,
+        holdWriteMasterSeal,
+        shadowIndexIOff
+      ),
+    [governanceScaleLock, holdWriteMasterSeal, shadowIndexIOff]
+  );
+
+  const displayedAudit = lastAuditRun ?? liveAudit;
+
+  const handleRunFullAudit = () => {
+    const fresh = runFullTf1766CompatibilityAudit(
+      governanceScaleLock,
+      holdWriteMasterSeal,
+      shadowIndexIOff
+    );
+    setLastAuditRun(fresh);
+    setAuditPulseNotice(true);
+    window.setTimeout(() => setAuditPulseNotice(false), 2600);
+    onRunFullAudit?.(fresh);
+  };
+
+  const handleOpenAllPortsClick = () => {
+    onChangeCensorshipInput({
+      prePublicationFilterActive: false,
+      originType: 'eu_indirect',
+      hasExplicitTfYglException: false,
+      euNormExceedsStatsskicket: false,
+    });
+    onOpenAllPorts?.();
+    setLastAuditRun(null);
+  };
+
+  const handleDownloadClick = () => {
+    if (!onExportTF1766Report) return;
+    onExportTF1766Report();
+    setDownloadedNotice(true);
+    window.setTimeout(() => setDownloadedNotice(false), 3000);
+  };
+
+  const handleTogglePreview = () => {
+    if (!showJsonPreview && getTF1766ReportJson) {
+      setJsonSnapshot(getTF1766ReportJson());
+    }
+    setShowJsonPreview((v) => !v);
+  };
+
+  const handleRefreshPreview = () => {
+    if (getTF1766ReportJson) {
+      setJsonSnapshot(getTF1766ReportJson());
+    }
+  };
+
+  const handleCopyJson = async () => {
+    const text = jsonSnapshot || (getTF1766ReportJson ? getTF1766ReportJson() : '');
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedNotice(true);
+      window.setTimeout(() => setCopiedNotice(false), 2500);
+    } catch {
+      // Clipboard unavailable in restricted context
+    }
+  };
   const {
     gates,
-    allGatesPassed,
     scaleLockComponents,
     totalScaleLockScore,
     waveLock1to1,
@@ -95,14 +182,172 @@ export const GovernanceScaleLockPanel: React.FC<GovernanceScaleLockPanelProps> =
                 Kontinuerlig verifiering av transparens, ingångsintegritet och konstitutionella gränser
               </p>
             </div>
-            <span
-              className={`text-xs font-mono font-semibold ${
-                allGatesPassed ? 'text-emerald-400' : 'text-amber-400'
-              }`}
-            >
-              {allGatesPassed ? '● Samtliga portar öppna' : '▲ Portbegränsning aktiv'}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`text-xs font-mono font-semibold ${
+                  liveAudit.allPortsOpenForTransparency ? 'text-emerald-400' : 'text-amber-400'
+                }`}
+              >
+                {liveAudit.allPortsOpenForTransparency
+                  ? '● Samtliga portar öppna'
+                  : '▲ Portbegränsning aktiv'}
+              </span>
+              <button
+                type="button"
+                onClick={handleRunFullAudit}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/40 rounded hover:bg-emerald-500/20 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <ShieldCheck className="w-3 h-3" />
+                <span>{auditPulseNotice ? 'Revision godkänd' : 'Kör TF1766-revision'}</span>
+              </button>
+              {!liveAudit.allPortsOpenForTransparency && (
+                <button
+                  type="button"
+                  onClick={handleOpenAllPortsClick}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono text-amber-200 bg-amber-500/15 border border-amber-500/40 rounded hover:bg-amber-500/25 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Unlock className="w-3 h-3" />
+                  <span>Öppna samtliga portar</span>
+                </button>
+              )}
+              {getTF1766ReportJson && (
+                <button
+                  type="button"
+                  onClick={handleTogglePreview}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono text-slate-200 bg-[#0B0E14] border border-[#1E2636] rounded hover:border-cyan-500/50 hover:text-cyan-300 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Code2 className="w-3 h-3" />
+                  <span>{showJsonPreview ? 'Dölj JSON' : 'Granska JSON'}</span>
+                </button>
+              )}
+              {onExportTF1766Report && (
+                <button
+                  type="button"
+                  onClick={handleDownloadClick}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-medium bg-cyan-500 text-slate-950 rounded hover:bg-cyan-400 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {downloadedNotice ? (
+                    <Check className="w-3 h-3" />
+                  ) : (
+                    <Download className="w-3 h-3" />
+                  )}
+                  <span>
+                    {downloadedNotice
+                      ? 'Rapport nedladdad'
+                      : 'Ladda ner TF 1766-rapport (.json)'}
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
+
+          {/* Live TF1766 Compatibility & Port-Openness Audit Bar */}
+          <div
+            className={`mb-3 rounded border p-2.5 bg-[#080B10] ${
+              liveAudit.fullyCompliant ? 'border-emerald-500/35' : 'border-amber-500/45'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+              <span
+                className={
+                  liveAudit.fullyCompliant ? 'text-emerald-400 font-semibold' : 'text-amber-300 font-semibold'
+                }
+              >
+                {liveAudit.fullyCompliant ? '●' : '▲'} {liveAudit.verdictLabel}
+              </span>
+              <span className="text-slate-400 tabular-nums">
+                {displayedAudit.schemaVersion} ·{' '}
+                {lastAuditRun
+                  ? `Reviderad ${new Date(lastAuditRun.auditedAt).toLocaleTimeString('sv-SE')}`
+                  : 'Kontinuerlig insyn'}
+              </span>
+            </div>
+            <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px] font-mono tabular-nums">
+              <div className="px-2 py-1 rounded bg-[#0B0E14] border border-[#1E2636]">
+                <div className="text-[10px] text-slate-400">Reglerande portar</div>
+                <div
+                  className={
+                    liveAudit.regulatoryPortsOpenCount === liveAudit.regulatoryPortsTotal
+                      ? 'text-emerald-400 font-semibold'
+                      : 'text-amber-300 font-semibold'
+                  }
+                >
+                  {liveAudit.regulatoryPortsOpenCount}/{liveAudit.regulatoryPortsTotal} öppna
+                </div>
+              </div>
+              <div className="px-2 py-1 rounded bg-[#0B0E14] border border-[#1E2636]">
+                <div className="text-[10px] text-slate-400">Grundlagsmatris</div>
+                <div
+                  className={
+                    liveAudit.blackBoxAudit.failedMatrixChecks === 0
+                      ? 'text-emerald-400 font-semibold'
+                      : 'text-rose-400 font-semibold'
+                  }
+                >
+                  {liveAudit.blackBoxAudit.passedMatrixChecks}/{liveAudit.blackBoxAudit.total} OK
+                </div>
+              </div>
+              <div className="px-2 py-1 rounded bg-[#0B0E14] border border-[#1E2636]">
+                <div className="text-[10px] text-slate-400">Root-Trace 1766</div>
+                <div className="text-cyan-300 font-semibold">
+                  {liveAudit.activeRootTracePortsCount} aktiva portar
+                </div>
+              </div>
+              <div className="px-2 py-1 rounded bg-[#0B0E14] border border-[#1E2636]">
+                <div className="text-[10px] text-slate-400">Entropiflöde</div>
+                <div className={liveAudit.hOutNats > 0 ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>
+                  H_ut={liveAudit.hOutNats.toFixed(2)}
+                </div>
+              </div>
+              <div className="px-2 py-1 rounded bg-[#0B0E14] border border-[#1E2636]">
+                <div className="text-[10px] text-slate-400">Skuggindex / Seal</div>
+                <div
+                  className={
+                    liveAudit.holdWriteMasterSeal && liveAudit.shadowIndexIOff <= 0.15
+                      ? 'text-emerald-400 font-semibold'
+                      : 'text-amber-300 font-semibold'
+                  }
+                >
+                  I_off={liveAudit.shadowIndexIOff.toFixed(2)} · {liveAudit.holdWriteMasterSeal ? 'OK' : 'HOLD'}
+                </div>
+              </div>
+            </div>
+            {liveAudit.failedChecks.length > 0 && (
+              <div className="mt-2 pt-2 border-t border-[#1E2636] text-[11px] font-mono text-amber-300">
+                Avvikelser: {liveAudit.failedChecks.join(' · ')}
+              </div>
+            )}
+          </div>
+
+          {showJsonPreview && (
+            <div className="mb-3 rounded border border-[#1E2636] bg-[#080B10] overflow-hidden">
+              <div className="px-3 py-1.5 bg-[#0F141D] border-b border-[#1E2636] flex items-center justify-between gap-2 text-[11px] font-mono">
+                <span className="text-cyan-300">
+                  TF 1766 Kompatibilitetsrapport · Fullständig JSON-ögonblicksbild
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleRefreshPreview}
+                    className="px-2 py-0.5 rounded bg-[#0B0E14] border border-[#1E2636] text-slate-300 hover:text-cyan-300 cursor-pointer"
+                  >
+                    Uppdatera
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyJson()}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0B0E14] border border-[#1E2636] text-slate-300 hover:text-cyan-300 cursor-pointer"
+                  >
+                    {copiedNotice ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedNotice ? 'Kopierad' : 'Kopiera'}</span>
+                  </button>
+                </div>
+              </div>
+              <pre className="p-3 max-h-[260px] overflow-auto text-[11px] font-mono text-slate-200 leading-relaxed whitespace-pre-wrap break-all select-text">
+                {jsonSnapshot}
+              </pre>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {gates.map((gate) => (

@@ -19,8 +19,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -30,7 +30,23 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
+      },
+    },
+    build: {
+      chunkSizeWarningLimit: 1200,
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {name: 'three-vendor', test: /node_modules\/three/},
+              {name: 'firebase-vendor', test: /node_modules\/(firebase|@firebase)/},
+              {name: 'charts-vendor', test: /node_modules\/(recharts|d3-)/},
+              {name: 'react-vendor', test: /node_modules\/(react|react-dom|scheduler)/},
+              {name: 'ui-vendor', test: /node_modules\/(lucide-react|motion|framer-motion)/},
+            ],
+          },
+        },
       },
     },
     server: {
