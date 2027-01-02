@@ -41,6 +41,16 @@ export const APP_TAB_META: Record<
     shortLabel: 'OdinOS',
     summary: 'Virtuellt skrivbord med fönsterhanterare, CLI, Skills, Swarm & referenser',
   },
+  mobilnod: {
+    label: 'Mobilnod S20',
+    shortLabel: 'Mobilnod',
+    summary: 'Samsung S20 nod (10.10.10.10:8080), 3-6-9-12 självbygge & Core Architecture',
+  },
+  odensvav: {
+    label: 'OdensVäv',
+    shortLabel: 'OdensVäv',
+    summary: 'Egen open-source Yggdrasil D3-graf över docs/*.md & [[wikilinks]] (TF 1766)',
+  },
   fysik: {
     label: 'Fysik & Optimering',
     shortLabel: 'Fysik',

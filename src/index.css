@@ -3,14 +3,38 @@
 
 @layer base {
   :root {
+    color-scheme: dark;
     --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    --mobile-nav-h: 64px;
+    accent-color: #06b6d4;
+    scrollbar-color: #334155 #0b0e14;
   }
 
   html {
     font-family: var(--font-sans);
     background-color: #0b0e14;
     color: #e2e8f0;
+    scroll-padding-bottom: calc(var(--mobile-nav-h) + 20px + env(safe-area-inset-bottom, 0px));
+  }
+
+  body {
+    overflow-wrap: break-word;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  p, li {
+    text-wrap: pretty;
+  }
+
+  @media (pointer: coarse) {
+    .mobile-touch-target {
+      min-block-size: 44px;
+      min-inline-size: 44px;
+    }
   }
 
   code,
@@ -18,6 +42,7 @@
   .font-mono {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
   }
 }
 

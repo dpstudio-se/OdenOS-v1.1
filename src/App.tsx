@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Activity, Cpu, Download, Layers, ListChecks, Orbit, Smartphone } from 'lucide-react';
 import { FieldCanvas } from './components/FieldCanvas';
 import { FeedbackFlowchart } from './components/FeedbackFlowchart';
 import {
@@ -18,6 +18,9 @@ import { ChambersAndOrchOrPanel } from './components/modules/ChambersAndOrchOrPa
 import { CoreSyncConstantsPanel } from './components/modules/CoreSyncConstantsPanel';
 import { DilatonSpiralDnaPanel } from './components/modules/DilatonSpiralDnaPanel';
 import { GovernanceScaleLockPanel } from './components/modules/GovernanceScaleLockPanel';
+import { MobileNodeRoom } from './components/modules/MobileNodeRoom';
+import { OdensVavGraph } from './components/modules/OdensVavGraph';
+import { SimL1BusReadout } from './components/modules/SimL1BusReadout';
 import {
   createDefaultOdinWindows,
   OdinCliMacroRequest,
@@ -111,6 +114,8 @@ const MAX_OPT_HISTORY = 180;
 const PRIMARY_TABS: Array<{ id: AppTabId; label: string }> = [
   { id: 'simulering', label: 'Simulering' },
   { id: 'odinos', label: 'OdinOS' },
+  { id: 'mobilnod', label: 'Mobilnod S20' },
+  { id: 'odensvav', label: 'OdensVäv' },
   { id: 'fysik', label: 'Fysik & Optimering' },
   { id: 'kamrar', label: '5 Kamrar' },
   { id: 'uppgifter', label: 'Uppgiftskö' },
@@ -159,6 +164,14 @@ function createInitialMessages(): SharedChatMessage[] {
       text: 'Angelica synkad med Uppgiftskö, TF 1766-portarna, RF 10:6/11:14 och Scale Lock 0–10.',
       timestamp: now,
     },
+    {
+      id: 6,
+      role: 'model',
+      mode: 'chat',
+      tabContext: 'mobilnod',
+      text: 'Mobilnod S20 (10.10.10.10:8080) ansluten. Bygg nästa mobila ring inifrån och ut med 3→6→9→12 eller inspektera Core Architecture L0–L3.',
+      timestamp: now,
+    },
   ];
 }
 
@@ -205,7 +218,18 @@ export default function App() {
     ...(saved?.params ?? {}),
   };
 
-  const [activeTab, setActiveTab] = useState<AppTabId>(saved?.activeTab ?? 'simulering');
+  const [activeTab, setActiveTab] = useState<AppTabId>(() => {
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      const t = sp.get('tab') as AppTabId | null;
+      if (t && PRIMARY_TABS.some((p) => p.id === t)) return t;
+      if (sp.get('mobile') === '1' || sp.get('app') || sp.get('shell') === 'omarchy') return 'odinos';
+    }
+    return saved?.activeTab ?? 'simulering';
+  });
+  const shellOmarchy =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('shell') === 'omarchy';
   const [params, setParams] = useState<SimulationParams>(initialParams);
   const [running, setRunning] = useState<boolean>(true);
   const [stage, setStage] = useState<PipelineStageId>('coherent');
@@ -1245,9 +1269,9 @@ export default function App() {
   const receivedWord24 = (encodeGolay(infoWord12) ^ golayErrorMask) >>> 0;
 
   return (
-    <div className="min-h-screen bg-[#0B0E14] text-slate-100 flex flex-col">
+    <div className={shellOmarchy ? "h-dvh overflow-hidden bg-[#080B10] text-slate-100 flex flex-col" : "min-h-screen bg-[#0B0E14] text-slate-100 flex flex-col"}>
       {/* Top Bar Contract: Brand Wordmark — 5 Primary Tabs — 1 Primary Action */}
-      <header className="border-b border-[#1E2636] bg-[#0B0E14] sticky top-0 z-40">
+      <header className={shellOmarchy ? "hidden" : "border-b border-[#1E2636] bg-[#0B0E14] sticky top-0 z-40"}>
         <div className="max-w-[1600px] mx-auto px-4 lg:px-6 h-14 flex items-center justify-between gap-4 lg:gap-8">
           <button
             type="button"
@@ -1259,7 +1283,7 @@ export default function App() {
 
           <nav
             aria-label="Huvudflikar"
-            className="flex items-center gap-1 sm:gap-2 overflow-x-auto"
+            className="hidden md:flex items-center gap-1 sm:gap-2 overflow-x-auto"
           >
             {PRIMARY_TABS.map((tab) => {
               const isCurrent = activeTab === tab.id;
@@ -1295,11 +1319,11 @@ export default function App() {
       </header>
 
       {/* Main Workspace */}
-      <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 lg:px-6 py-4 space-y-4">
+      <main className={shellOmarchy ? `flex-1 min-h-0 w-full flex flex-col ${activeTab === 'odinos' ? 'overflow-hidden' : 'overflow-auto'}` : "flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-4 lg:px-6 py-3 sm:py-4 pb-24 md:pb-4 space-y-4"}>
         {/* Compact Precision Telemetry Ribbon */}
         <section
           aria-label="Systemstatus"
-          className="bg-[#111620] border border-[#1E2636] rounded-md px-4 py-2.5 grid grid-cols-2 md:grid-cols-6 gap-4 items-center"
+          className={`bg-[#111620] border border-[#1E2636] px-4 py-2.5 grid grid-cols-2 md:grid-cols-6 gap-4 items-center ${shellOmarchy ? "rounded-none border-x-0 border-t-0 shrink-0" : "rounded-md"}`}
         >
           <div>
             <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
@@ -1370,6 +1394,29 @@ export default function App() {
             </div>
           </div>
         </section>
+
+        {shellOmarchy && (
+          <nav aria-label="OdenOS-moduler" className="shrink-0 flex items-center gap-1 px-3 py-1 bg-[#0B0F17] border-b border-[#1E2636] overflow-x-auto">
+            {PRIMARY_TABS.map((tab) => {
+              const isCurrent = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-current={isCurrent ? 'page' : undefined}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`px-2.5 py-1 text-[11px] font-mono rounded whitespace-nowrap cursor-pointer ${
+                    isCurrent
+                      ? 'bg-cyan-500/18 text-cyan-200 border border-cyan-500/50'
+                      : 'text-slate-400 border border-transparent hover:text-slate-100'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </nav>
+        )}
 
         {/* Contextual Docked Angelica Chat on the 4 Focused Non-OdinOS Tabs */}
         {activeTab !== 'odinos' && (
@@ -1450,6 +1497,8 @@ export default function App() {
                 />
               </div>
             </section>
+
+            <SimL1BusReadout />
 
             {/* Η7834 Dynamic Node Clustering & Adaptive Error Correction Strip */}
             <section className="bg-[#111620] border border-[#1E2636] rounded-md p-4 space-y-3">
@@ -1539,6 +1588,7 @@ export default function App() {
             externalTrigger={externalTrigger}
             windows={odinWindows}
             onChangeWindows={setOdinWindows}
+            fillScreen={shellOmarchy}
             wallpaperMode={wallpaperMode}
             onChangeWallpaperMode={setWallpaperMode}
             onSaveVfsFile={handleSaveVfsFile}
@@ -1550,6 +1600,31 @@ export default function App() {
             cliMacroRequest={cliMacroRequest}
             onExecuteToolActions={handleExecuteAgentTools}
             onResetSavedWorkspace={handleResetWorkspaceStorage}
+            onTriggerDrift={handleInjectGlobalDrift}
+            onTriggerHeal={() => handleForceStage('return_0d')}
+            onForceReprioritize={() => runTaskSchedulerTick(metrics, physics, stage, 0.05)}
+          />
+        )}
+
+        {activeTab === 'odensvav' && <OdensVavGraph />}
+
+        {/* TAB 2B: MOBILNOD S20 (DEDIKERAT RUM I HUVUDPANELEN) */}
+        {activeTab === 'mobilnod' && (
+          <MobileNodeRoom
+            kernel={odinKernel}
+            metrics={metrics}
+            physics={physics}
+            eta7834={eta7834}
+            tasks={tasks}
+            enabledSkillCount={skills.filter((s) => s.enabled).length}
+            totalSkillCount={skills.length}
+            enabledSwarmCount={swarmAgents.filter((a) => a.enabled).length}
+            totalSwarmCount={swarmAgents.length}
+            onOpenOdinApp={(appId) => {
+              setActiveTab('odinos');
+              setWindowOpenRequest({ id: Date.now(), windowId: appId });
+            }}
+            onNavigateTab={setActiveTab}
             onTriggerDrift={handleInjectGlobalDrift}
             onTriggerHeal={() => handleForceStage('return_0d')}
             onForceReprioritize={() => runTaskSchedulerTick(metrics, physics, stage, 0.05)}
@@ -1648,6 +1723,44 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* Fixed Mobile Bottom Navigation Bar (< 768px · Touch-First Safe Area) */}
+      <nav
+        aria-label="Mobil huvudmeny"
+        className="md:hidden fixed inset-x-0 bottom-0 z-50 border-t border-[#1E2636] bg-[#0B0E14]/95 backdrop-blur-md px-2 pt-1.5"
+        style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom, 0px))' }}
+      >
+        <div className="grid grid-cols-6 gap-1">
+          {(
+            [
+              { id: 'mobilnod' as AppTabId, label: 'Nod S20', icon: <Smartphone className="w-4 h-4" /> },
+              { id: 'odinos' as AppTabId, label: 'OdenOS', icon: <Cpu className="w-4 h-4" /> },
+              { id: 'simulering' as AppTabId, label: 'Sim', icon: <Activity className="w-4 h-4" /> },
+              { id: 'fysik' as AppTabId, label: 'Fysik', icon: <Layers className="w-4 h-4" /> },
+              { id: 'kamrar' as AppTabId, label: 'Kamrar', icon: <Orbit className="w-4 h-4" /> },
+              { id: 'uppgifter' as AppTabId, label: 'Kö', icon: <ListChecks className="w-4 h-4" /> },
+            ] as const
+          ).map((item) => {
+            const isCurrent = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={isCurrent ? 'page' : undefined}
+                onClick={() => setActiveTab(item.id)}
+                className={`mobile-touch-target flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-mono transition-colors cursor-pointer ${
+                  isCurrent
+                    ? 'bg-cyan-500/18 text-cyan-300 border border-cyan-500/45'
+                    : 'text-slate-400 border border-transparent hover:text-slate-200'
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

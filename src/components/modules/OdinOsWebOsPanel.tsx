@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  ArrowLeft,
   Bot,
   Compass,
   Cpu,
@@ -8,6 +9,8 @@ import {
   ExternalLink,
   FilePlus,
   FolderOpen,
+  GitBranch,
+  KeyRound,
   Grid2x2,
   Image as ImageIcon,
   Layers,
@@ -17,6 +20,7 @@ import {
   Plus,
   RotateCcw,
   Save,
+  Smartphone,
   Terminal,
   Trash2,
   X,
@@ -38,6 +42,7 @@ import {
   SwarmTopology,
 } from '../../engine/modules/odinOsSkillsSwarmModule';
 import { DerivedPhysicsState } from '../../engine/physicsDerivations';
+import { LlmSetupWindow } from './LlmSetupWindow';
 import { SystemTask } from '../../engine/taskScheduler';
 import {
   AgentToolAction,
@@ -48,6 +53,8 @@ import {
   OdinCliMacro,
 } from '../../types/omega7834';
 import { AngelicaOdinChat, ChatDispatchRequest } from './AngelicaOdinChat';
+import { CoreArchitectureOsPanel } from './CoreArchitectureOsPanel';
+import { InsideOut36912Panel } from './InsideOut36912Panel';
 import { OdinWindowFrame, OdinWindowState } from './OdinWindowFrame';
 
 const VORTEX_DNA_WALLPAPER_URL =
@@ -79,12 +86,36 @@ interface DesktopAppMeta {
 
 const DESKTOP_APPS: DesktopAppMeta[] = [
   {
+    id: 'builder',
+    shortLabel: '3-6-9-12 Bygge',
+    title: 'OdenOS 3-6-9-12 Självbygge',
+    subtitle: 'Inifrån & Ut · S20 LLM',
+    icon: <GitBranch className="w-4 h-4" />,
+    accentClass: 'text-amber-300',
+  },
+  {
+    id: 'arch',
+    shortLabel: 'Core Arch & OS',
+    title: 'OdenOS Core Architecture & OS',
+    subtitle: 'L0–L3 · S20 · Quadralith',
+    icon: <Smartphone className="w-4 h-4" />,
+    accentClass: 'text-cyan-300',
+  },
+  {
     id: 'angelica',
     shortLabel: 'Angelica AI',
     title: 'Angelica AI-konsol',
     subtitle: 'Chat · Agent · CLI',
     icon: <Bot className="w-4 h-4" />,
     accentClass: 'text-cyan-300',
+  },
+  {
+    id: 'llm',
+    shortLabel: 'LLM setup',
+    title: 'LLM setup',
+    subtitle: 'Grok · Gemini · ChatGPT · lokalt',
+    icon: <KeyRound className="w-4 h-4" />,
+    accentClass: 'text-amber-300',
   },
   {
     id: 'cli',
@@ -146,6 +177,36 @@ const DESKTOP_APPS: DesktopAppMeta[] = [
 
 export function createDefaultOdinWindows(): Record<OdinAppId, OdinWindowState> {
   return {
+    builder: {
+      id: 'builder',
+      title: 'OdenOS 3-6-9-12 Självbygge',
+      subtitle: 'Inifrån & Ut · S20 LLM',
+      isOpen: false,
+      isMinimized: false,
+      isMaximized: false,
+      x: 148,
+      y: 34,
+      width: 620,
+      height: 600,
+      minWidth: 360,
+      minHeight: 360,
+      zIndex: 14,
+    },
+    arch: {
+      id: 'arch',
+      title: 'OdenOS Core Architecture & OS',
+      subtitle: 'L0–L3 · S20 · Quadralith',
+      isOpen: false,
+      isMinimized: false,
+      isMaximized: false,
+      x: 132,
+      y: 28,
+      width: 600,
+      height: 580,
+      minWidth: 360,
+      minHeight: 360,
+      zIndex: 13,
+    },
     angelica: {
       id: 'angelica',
       title: 'Angelica AI-konsol',
@@ -266,6 +327,21 @@ export function createDefaultOdinWindows(): Record<OdinAppId, OdinWindowState> {
       minHeight: 300,
       zIndex: 5,
     },
+    llm: {
+      id: 'llm',
+      title: 'LLM setup',
+      subtitle: 'Grok · Gemini · ChatGPT · lokalt',
+      isOpen: false,
+      isMinimized: false,
+      isMaximized: false,
+      x: 96,
+      y: 48,
+      width: 460,
+      height: 560,
+      minWidth: 320,
+      minHeight: 280,
+      zIndex: 16,
+    },
   };
 }
 
@@ -292,6 +368,7 @@ interface OdinOsWebOsPanelProps {
   onChangeSwarmTopology: (topology: SwarmTopology) => void;
   onRunSwarmSync: () => void;
   externalTrigger: ChatDispatchRequest | null;
+  fillScreen?: boolean;
   windows: Record<OdinAppId, OdinWindowState>;
   onChangeWindows: React.Dispatch<React.SetStateAction<Record<OdinAppId, OdinWindowState>>>;
   wallpaperMode: 'discreet' | 'full';
@@ -333,6 +410,7 @@ export const OdinOsWebOsPanel: React.FC<OdinOsWebOsPanelProps> = ({
   onChangeSwarmTopology,
   onRunSwarmSync,
   externalTrigger,
+  fillScreen = false,
   windows,
   onChangeWindows: setWindows,
   wallpaperMode,
@@ -361,6 +439,13 @@ export const OdinOsWebOsPanel: React.FC<OdinOsWebOsPanelProps> = ({
   const lastMacroReqIdRef = useRef<number>(0);
 
   const [wallpaperFailed, setWallpaperFailed] = useState<boolean>(false);
+  const [mobileActiveApp, setMobileActiveApp] = useState<OdinAppId | null>(() => {
+    if (typeof window === 'undefined') return 'arch';
+    const sp = new URLSearchParams(window.location.search);
+    const appParam = sp.get('app') as OdinAppId | null;
+    if (appParam && DESKTOP_APPS.some((a) => a.id === appParam)) return appParam;
+    return sp.get('mobile') === '1' ? 'arch' : null;
+  });
   const [torusZoom, setTorusZoom] = useState<boolean>(false);
   const [atlasZoom, setAtlasZoom] = useState<boolean>(false);
   const [confirmClearProfile, setConfirmClearProfile] = useState<boolean>(false);
@@ -418,6 +503,7 @@ export const OdinOsWebOsPanel: React.FC<OdinOsWebOsPanelProps> = ({
 
   const openOrFocusApp = useCallback(
     (appId: OdinAppId) => {
+      setMobileActiveApp(appId);
       topZRef.current += 1;
       const nextZ = topZRef.current;
       setWindows((prev) => {
@@ -719,6 +805,42 @@ export const OdinOsWebOsPanel: React.FC<OdinOsWebOsPanelProps> = ({
 
   const renderWindowContent = (appId: OdinAppId) => {
     switch (appId) {
+      case 'builder':
+        return (
+          <InsideOut36912Panel
+            kernel={kernel}
+            metrics={metrics}
+            physics={physics}
+            eta7834={eta7834}
+            onOpenApp={openOrFocusApp}
+            onTriggerDrift={onTriggerDrift}
+            onTriggerHeal={onTriggerHeal}
+            onForceReprioritize={onForceReprioritize}
+          />
+        );
+
+      case 'arch':
+        return (
+          <CoreArchitectureOsPanel
+            kernel={kernel}
+            metrics={metrics}
+            physics={physics}
+            eta7834={eta7834}
+            tasks={tasks}
+            enabledSkillCount={skills.filter((s) => s.enabled).length}
+            totalSkillCount={skills.length}
+            enabledSwarmCount={enabledSwarmCount}
+            totalSwarmCount={swarmAgents.length}
+            onOpenApp={openOrFocusApp}
+            onTriggerDrift={onTriggerDrift}
+            onTriggerHeal={onTriggerHeal}
+            onForceReprioritize={onForceReprioritize}
+          />
+        );
+
+      case 'llm':
+        return <LlmSetupWindow />;
+
       case 'angelica':
         return (
           <AngelicaOdinChat
@@ -1355,12 +1477,161 @@ export const OdinOsWebOsPanel: React.FC<OdinOsWebOsPanelProps> = ({
     }
   };
 
+  const mobileAppMeta = mobileActiveApp
+    ? DESKTOP_APPS.find((a) => a.id === mobileActiveApp) ?? DESKTOP_APPS[0]
+    : null;
+
   return (
-    <section
-      id="odinos-webos"
-      aria-label="OdinOS Virtuellt Operativsystem"
-      className="relative rounded-md border border-[#1E2636] overflow-hidden bg-[#080B10] flex flex-col h-[760px] lg:h-[800px] select-none"
-    >
+    <>
+      {/* MOBILE OS SHELL (< 768px — Samsung S20 Touch-First Launcher & Full-Screen Modules) */}
+      <section
+        id="odinos-mobile-os"
+        aria-label="OdenOS Mobil Operativsystem"
+        className="md:hidden relative rounded-xl border border-[#1E2636] overflow-hidden bg-[#080B10] flex flex-col min-h-[calc(100dvh-152px)]"
+      >
+        {/* Vortex-DNA Mobile Wallpaper + High-Contrast Scrim */}
+        <div className="absolute inset-0 pointer-events-none overflow-hidden">
+          {!wallpaperFailed && (
+            <img
+              src={VORTEX_DNA_WALLPAPER_URL}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              onError={() => setWallpaperFailed(true)}
+              className="w-full h-full object-cover object-center opacity-55"
+            />
+          )}
+          <div className="absolute inset-0 bg-[#070A10]/86 backdrop-blur-[2px]" />
+        </div>
+
+        {/* Mobile OS Top Status Bar */}
+        <div className="relative z-10 px-3 py-2 bg-[#0B0F17]/95 border-b border-[#1E2636] flex items-center justify-between gap-2">
+          {mobileAppMeta ? (
+            <button
+              type="button"
+              onClick={() => setMobileActiveApp(null)}
+              className="mobile-touch-target inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#131C2B] border border-cyan-500/40 text-xs font-mono text-cyan-200 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Hem</span>
+            </button>
+          ) : (
+            <div className="inline-flex items-center gap-2">
+              <span className="px-2 py-1 rounded bg-[#131C2B] border border-cyan-500/40 text-[11px] font-mono font-semibold text-cyan-300">
+                OdenOS v1.1
+              </span>
+              <span className="text-[11px] font-mono text-slate-300">Mobil OS</span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums">
+            <span className="text-emerald-400">r={(metrics.orderParameterR * 100).toFixed(0)}%</span>
+            <span className="text-cyan-300">{kernel.schedulerPulseHz.toFixed(1)} Hz</span>
+            <span className="text-amber-300">k={eta7834.targetClusterCount}</span>
+          </div>
+        </div>
+
+        {/* Mobile OS Body: Full-Screen Active App OR App Launcher Grid */}
+        <div className="relative z-10 flex-1 min-h-0 flex flex-col p-3">
+          {mobileAppMeta ? (
+            <div className="flex flex-col flex-1 min-h-0 gap-2.5">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`p-1.5 rounded-md bg-[#111620] border border-[#1E2636] ${mobileAppMeta.accentClass}`}>
+                    {mobileAppMeta.icon}
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-semibold text-slate-100">{mobileAppMeta.title}</h2>
+                    <p className="text-[10px] font-mono text-slate-400">{mobileAppMeta.subtitle}</p>
+                  </div>
+                </div>
+                {mobileAppMeta.id !== 'builder' ? (
+                  <button
+                    type="button"
+                    onClick={() => setMobileActiveApp('builder')}
+                    className="mobile-touch-target px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-400/50 text-[11px] font-mono text-amber-200 cursor-pointer shrink-0"
+                  >
+                    3-6-9-12
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setMobileActiveApp('arch')}
+                    className="mobile-touch-target px-2.5 py-1 rounded-md bg-[#111620] border border-[#263247] text-[11px] font-mono text-cyan-300 cursor-pointer shrink-0"
+                  >
+                    Core Arch
+                  </button>
+                )}
+              </div>
+              <div className="flex-1 min-h-[540px] flex flex-col">
+                {renderWindowContent(mobileAppMeta.id)}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {/* Featured Core Architecture Hero Card */}
+              <button
+                type="button"
+                onClick={() => setMobileActiveApp('arch')}
+                className="w-full text-left rounded-xl border border-cyan-500/45 bg-gradient-to-br from-[#121C2C]/95 to-[#0B0F17]/95 p-3.5 space-y-2 cursor-pointer"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-cyan-300 font-semibold">
+                    <Smartphone className="w-4 h-4" />
+                    <span>Core Architecture &amp; OS</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-emerald-400">● S20 LIVE</span>
+                </div>
+                <p className="text-xs text-slate-300">
+                  Inspektera L0–L3 OS-stacken, kärnprocesser, 5-Gate, MEMRAM och lokal AI-fabric.
+                </p>
+                <div className="flex flex-wrap gap-1.5 text-[10px] font-mono text-slate-300">
+                  <span className="px-2 py-0.5 rounded bg-[#080B10] border border-[#1E2636]">
+                    {kernel.processes.length} PIDs
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[#080B10] border border-[#1E2636]">
+                    {kernel.files.length} .dna_minne
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[#080B10] border border-[#1E2636]">
+                    Scale {physics.governanceScaleLock.totalScaleLockScore}/10
+                  </span>
+                </div>
+              </button>
+
+              {/* 3x3 OdenOS Mobile App Launcher Grid */}
+              <div className="grid grid-cols-3 gap-2.5" aria-label="OdenOS Mobilappar">
+                {DESKTOP_APPS.map((app) => (
+                  <button
+                    key={app.id}
+                    type="button"
+                    onClick={() => openOrFocusApp(app.id)}
+                    className="mobile-touch-target flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl bg-[#0D1320]/90 border border-[#1E2636] hover:border-cyan-500/55 text-center transition-colors cursor-pointer"
+                  >
+                    <div
+                      className={`w-10 h-10 rounded-xl bg-[#080B10] border border-[#243045] flex items-center justify-center ${app.accentClass}`}
+                    >
+                      {app.icon}
+                    </div>
+                    <span className="text-[11px] font-medium text-slate-100 leading-tight">
+                      {app.shortLabel}
+                    </span>
+                    <span className="text-[9px] font-mono text-slate-400 leading-tight">
+                      {app.subtitle.split('·')[0].trim()}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* DESKTOP VIRTUAL OS (>= 768px — Preserved Full Floating Window Manager) */}
+      <section
+        id="odinos-webos"
+        aria-label="OdinOS Virtuellt Operativsystem"
+        className={fillScreen ? "hidden md:flex relative overflow-hidden bg-[#080B10] flex-col flex-1 min-h-0 select-none" : "hidden md:flex relative rounded-md border border-[#1E2636] overflow-hidden bg-[#080B10] flex-col h-[760px] lg:h-[800px] select-none"}
+      >
       {/* Vortex-DNA Desktop Wallpaper + Contrast Scrim */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
         {!wallpaperFailed && (
@@ -1569,6 +1840,7 @@ export const OdinOsWebOsPanel: React.FC<OdinOsWebOsPanelProps> = ({
           </div>
         </div>
       </footer>
-    </section>
+      </section>
+    </>
   );
 };

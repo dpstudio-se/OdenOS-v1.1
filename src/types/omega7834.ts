@@ -20,6 +20,8 @@ export interface PipelineStageSpec {
 export type AppTabId =
   | 'simulering'
   | 'odinos'
+  | 'mobilnod'
+  | 'odensvav'
   | 'fysik'
   | 'kamrar'
   | 'uppgifter';
@@ -155,6 +157,8 @@ export interface SimulationEvent {
 }
 
 export type OdinAppId =
+  | 'arch'
+  | 'builder'
   | 'angelica'
   | 'cli'
   | 'kernel'
@@ -162,7 +166,8 @@ export type OdinAppId =
   | 'skills'
   | 'swarm'
   | 'torus'
-  | 'atlas';
+  | 'atlas'
+  | 'llm';
 
 export interface OdinCustomFile {
   path: string;

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   ChevronDown,
@@ -24,6 +24,16 @@ import {
   SwarmContribution,
   SwarmTopology,
 } from '../../engine/modules/odinOsSkillsSwarmModule';
+import {
+  LLM_ENGINES,
+  LLM_PERSONAS,
+  LLM_SELECTION_EVENT,
+  LlmEngine,
+  LlmPersona,
+  applyAjaxTrial,
+  readLlmSelection,
+  writeLlmSelection,
+} from '../../engine/llmSelection';
 import { DerivedPhysicsState } from '../../engine/physicsDerivations';
 import { SystemTask } from '../../engine/taskScheduler';
 import {
@@ -75,6 +85,7 @@ function getQuickPromptsForTab(
 ): string[] {
   if (mode === 'cli') {
     if (tab === 'simulering') return ['physics', 'heal', 'drift', '/eta7834', 'ps'];
+    if (tab === 'mobilnod') return ['ps', 'physics', '/eta7834', 'heal', 'tasks'];
     if (tab === 'fysik') return ['physics', '/impedance', '/golay', 'skills'];
     if (tab === 'kamrar') return ['physics', '/impedance', 'ps'];
     if (tab === 'uppgifter') return ['tasks', '/tf1766', 'reprio'];
@@ -102,6 +113,11 @@ function getQuickPromptsForTab(
         return [
           'Omprioritera uppgiftskön och exportera TF 1766 JSON-rapport',
           'Kontrollera RF 11:14-status och skriv revisionsnot i /dna_minne/tf1766-audit.log',
+        ];
+      case 'mobilnod':
+        return [
+          'Kontrollera status på Samsung S20-noden 10.10.10.10:8080 och föreslå nästa 3-6-9-12-ring',
+          'Öppna Core Arch & OS och sammanfatta aktiva PID-processer',
         ];
       case 'odinos':
       default:
@@ -133,6 +149,11 @@ function getQuickPromptsForTab(
       return [
         'Vilken uppgift prioriteras högst just nu och varför?',
         'Hur ligger Scale Lock och TF 1766-portarna till?',
+      ];
+    case 'mobilnod':
+      return [
+        'Hur mår Samsung S20 LLM-noden 10.10.10.10:8080 just nu?',
+        'Vilken yta bör vi odla härnäst med 3-6-9-12 inifrån kärnan?',
       ];
     case 'odinos':
     default:
@@ -172,6 +193,34 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
   const [isSending, setIsSending] = useState<boolean>(false);
   const [autoExecuteAgentActions, setAutoExecuteAgentActions] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [llmChoice, setLlmChoice] = useState(readLlmSelection);
+  const [lastRoute, setLastRoute] = useState('');
+  const engineFieldId = useId();
+  const personaFieldId = useId();
+
+  useEffect(() => {
+    const sync = () => setLlmChoice(readLlmSelection());
+    window.addEventListener(LLM_SELECTION_EVENT, sync);
+    return () => window.removeEventListener(LLM_SELECTION_EVENT, sync);
+  }, []);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch('/api/odinos/llm-setup', { signal: ctrl.signal, cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as { defaultEngine?: unknown };
+        applyAjaxTrial(data.defaultEngine);
+      })
+      .catch(() => undefined);
+    return () => ctrl.abort();
+  }, []);
+
+  const chooseLlm = (engine: LlmEngine, persona: LlmPersona) => {
+    const next = { engine, persona };
+    setLlmChoice(next);
+    writeLlmSelection(next);
+  };
   const [avatarFailed, setAvatarFailed] = useState<boolean>(false);
   const [dockExpanded, setDockExpanded] = useState<boolean>(false);
 
@@ -455,6 +504,8 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
           body: JSON.stringify({
             message: trimmed,
             mode: activeMode,
+            engine: llmChoice.engine,
+            persona: llmChoice.persona,
             activeTab: targetTab,
             history: historyForApi,
             activeSkills: enabledSkills,
@@ -491,6 +542,10 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
         const data = (await response.json()) as {
           reply?: string;
           error?: string;
+          provider?: string;
+          model?: string;
+          endpoint?: string;
+          persona?: string;
           planSteps?: string[];
           recommendedAction?: ExecutableKernelAction;
           actionReason?: string;
@@ -498,6 +553,11 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
           swarmContributions?: SwarmContribution[];
           toolActions?: AgentToolAction[];
         };
+        if (data.provider || data.model) {
+          setLastRoute(
+            [data.persona, data.provider, data.model, data.endpoint].filter(Boolean).join(' · '),
+          );
+        }
 
         if (!response.ok || !data.reply) {
           throw new Error(data.error || `Serverfel (${response.status})`);
@@ -552,7 +612,9 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
         setErrorMsg(
           err instanceof Error
             ? err.message
-            : 'Kunde inte hämta svar från Angelica AI i OdinOS.'
+            : activeTab === 'mobilnod'
+              ? 'Kunde inte hämta svar från Mobilnod S20.'
+              : 'Kunde inte hämta svar från Angelica AI i OdinOS.'
         );
       } finally {
         setIsSending(false);
@@ -568,6 +630,7 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
       executeKernelAction,
       isSending,
       kernel.files,
+      llmChoice,
       messages,
       metrics.orderParameterR,
       onChangeMessages,
@@ -629,7 +692,9 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
         role: 'model',
         mode: chatMode,
         tabContext: activeTab,
-        text: `Flödet rensat för ${APP_TAB_META[activeTab].label}. Angelica är redo i ${
+        text: `Flödet rensat för ${APP_TAB_META[activeTab].label}. ${
+          activeTab === 'mobilnod' ? 'Mobilnod S20' : 'Angelica'
+        } är redo i ${
           chatMode === 'cli' ? 'CLI Mode' : chatMode === 'agent' ? 'Agent Mode' : 'Chat Mode'
         }.`,
         timestamp: new Date().toLocaleTimeString('sv-SE', { hour12: false }),
@@ -642,6 +707,7 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
   const activeSkillCount = skills.filter((s) => s.enabled).length;
   const activeSwarmCount = swarmAgents.filter((a) => a.enabled).length;
   const tabMeta = APP_TAB_META[activeTab];
+  const voiceName = activeTab === 'mobilnod' ? 'Mobilnod S20' : 'Angelica';
 
   const actionLabel = (action: ExecutableKernelAction) => {
     if (action === 'heal') return 'Kör 0D-läkning (heal)';
@@ -668,6 +734,7 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
       ) : (
         visibleMessages.map((msg) => {
           const msgTabLabel = APP_TAB_META[msg.tabContext]?.shortLabel ?? msg.tabContext;
+          const modelName = msg.tabContext === 'mobilnod' ? 'Mobilnod S20' : 'Angelica';
           if (msg.mode === 'cli') {
             return (
               <div key={msg.id} className="font-mono text-[11px] space-y-1">
@@ -693,7 +760,11 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
             >
               {msg.role === 'model' && (
                 <div className="w-7 h-7 rounded-full overflow-hidden border border-cyan-500/40 bg-[#111620] shrink-0 mt-0.5">
-                  {!avatarFailed ? (
+                  {msg.tabContext === 'mobilnod' ? (
+                    <div className="w-full h-full flex items-center justify-center text-[9px] font-mono text-amber-300">
+                      S20
+                    </div>
+                  ) : !avatarFailed ? (
                     <img
                       src={ANGELICA_AVATAR_URL}
                       alt="Angelica"
@@ -728,8 +799,8 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
                   >
                     {msg.role === 'model'
                       ? msg.mode === 'agent'
-                        ? 'Angelica · Agent'
-                        : 'Angelica'
+                        ? `${modelName} · Agent`
+                        : modelName
                       : msg.mode === 'agent'
                         ? 'Operatör · Agent'
                         : 'Operatör'}
@@ -847,7 +918,7 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
               ? `◆ Agent Mode analyserar ${tabMeta.label} med Skills & Swarm...`
               : chatMode === 'cli'
                 ? '◆ Exekverar CLI-fråga mot OdinOS...'
-                : `◆ Angelica bearbetar ${tabMeta.label}-telemetri...`}
+                : `◆ ${voiceName} bearbetar ${tabMeta.label}-telemetri...`}
           </span>
         </div>
       )}
@@ -858,7 +929,7 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
   if (variant === 'dock') {
     return (
       <section
-        aria-label="Kontextuell Angelica-chatt"
+        aria-label={`Kontextuell ${voiceName}-chatt`}
         className="bg-[#111620] border border-[#1E2636] rounded-md overflow-hidden"
       >
         <div className="px-4 py-2.5 bg-[#0F141D] flex flex-wrap items-center justify-between gap-3">
@@ -868,7 +939,11 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
             className="flex items-center gap-3 text-left cursor-pointer"
           >
             <div className="w-8 h-8 rounded-full overflow-hidden border border-cyan-500/50 bg-[#080B10] shrink-0">
-              {!avatarFailed ? (
+              {activeTab === 'mobilnod' ? (
+                <div className="w-full h-full flex items-center justify-center text-[10px] font-mono text-amber-300">
+                  S20
+                </div>
+              ) : !avatarFailed ? (
                 <img
                   src={ANGELICA_AVATAR_URL}
                   alt="Angelica"
@@ -885,7 +960,7 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold text-slate-100">
-                  Angelica · Kontextflöde ({tabMeta.label})
+                  {voiceName} · Kontextflöde ({tabMeta.label})
                 </span>
                 <span className="text-[11px] font-mono text-emerald-400">
                   {isSending ? '◆ Bearbetar' : '● Synkad'}
@@ -1015,7 +1090,7 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
                 placeholder={
                   chatMode === 'cli'
                     ? `odinos-cli [${tabMeta.shortLabel}]$ skriv kommando (t.ex. /eta7834, physics, heal)...`
-                    : `Fråga Angelica om ${tabMeta.label.toLowerCase()}...`
+                    : `Fråga ${voiceName} om ${tabMeta.label.toLowerCase()}...`
                 }
                 className={`flex-1 px-3 py-2 text-xs bg-[#0B0E14] border border-[#1E2636] rounded text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500 disabled:opacity-60 ${
                   chatMode === 'cli' ? 'font-mono' : ''
@@ -1064,7 +1139,13 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold text-slate-100 truncate">
-                Angelica · Quadralith AI
+                {llmChoice.persona === 'odins_eye'
+                  ? 'Odens öga'
+                  : llmChoice.persona === 'emilia'
+                    ? 'Emilia'
+                    : activeTab === 'mobilnod'
+                      ? 'Mobilnod S20 · 10.10.10.10'
+                      : 'Angelica · Quadralith AI'}
               </span>
               <span
                 className={`text-[10px] font-mono font-semibold whitespace-nowrap ${
@@ -1086,12 +1167,43 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
               r={(metrics.orderParameterR * 100).toFixed(0)}% · Ω_Z=
               {angelica.phaseImpedanceOmegaZ.toFixed(3)} · {activeSkillCount} skills ·{' '}
               {activeSwarmCount} svärm · k={eta7834.targetClusterCount}
+              {lastRoute ? ` · ${lastRoute}` : ''}
             </div>
           </div>
         </div>
 
         {/* Mode Switcher */}
         <div className="flex flex-wrap items-center gap-1.5">
+          <label htmlFor={engineFieldId} className="sr-only">
+            Motor
+          </label>
+          <select
+            id={engineFieldId}
+            value={llmChoice.engine}
+            onChange={(event) => chooseLlm(event.target.value as LlmEngine, llmChoice.persona)}
+            className="rounded border border-[#1E2636] bg-[#0B0E14] px-1.5 py-1 text-[11px] font-mono text-slate-200"
+          >
+            {LLM_ENGINES.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+          <label htmlFor={personaFieldId} className="sr-only">
+            Röst
+          </label>
+          <select
+            id={personaFieldId}
+            value={llmChoice.persona}
+            onChange={(event) => chooseLlm(llmChoice.engine, event.target.value as LlmPersona)}
+            className="rounded border border-[#1E2636] bg-[#0B0E14] px-1.5 py-1 text-[11px] font-mono text-slate-200"
+          >
+            {LLM_PERSONAS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
           <div
             className="flex items-center gap-0.5 p-0.5 bg-[#0B0E14] border border-[#1E2636] rounded"
             role="group"
@@ -1228,8 +1340,8 @@ export const AngelicaOdinChat: React.FC<AngelicaOdinChatProps> = ({
             chatMode === 'cli'
               ? 'odinos-cli$ help, ps, /eta7834, skills, swarm, heal...'
               : chatMode === 'agent'
-                ? 'Ge Angelica ett agentuppdrag...'
-                : 'Skriv till Angelica i OdinOS...'
+                ? `Ge ${voiceName} ett agentuppdrag...`
+                : `Skriv till ${voiceName} i OdenOS...`
           }
           className={`flex-1 px-3 py-1.5 text-xs bg-[#0B0E14] border border-[#1E2636] rounded text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500 disabled:opacity-60 ${
             chatMode === 'cli' ? 'font-mono' : ''
