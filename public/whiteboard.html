@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>OdenOS Cockpit · Live Whiteboard</title>
+  <style>
+    :root {
+      --bg: #050a14;
+      --panel: rgba(8, 17, 32, 0.88);
+      --border: rgba(34, 211, 238, 0.42);
+      --glow: rgba(34, 211, 238, 0.16);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --cyan: #22d3ee;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --rose: #fb7185;
+      --purple: #a78bfa;
+    }
+    body.light {
+      --bg: #f1f5f9;
+      --panel: rgba(255, 255, 255, 0.94);
+      --border: rgba(8, 145, 178, 0.4);
+      --glow: rgba(8, 145, 178, 0.08);
+      --text: #0f172a;
+      --muted: #475569;
+      --cyan: #0891b2;
+      --green: #059669;
+      --amber: #d97706;
+      --rose: #e11d48;
+      --purple: #7c3aed;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: radial-gradient(circle at 50% 0%, #0b1c36 0%, var(--bg) 60%);
+      color: var(--text);
+      padding: 14px;
+    }
+    body.light { background: var(--bg); }
+    .shell { max-width: 1360px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 14px; border-radius: 10px; background: var(--panel);
+      border: 1px solid var(--border); box-shadow: 0 0 18px var(--glow);
+    }
+    .brand { color: var(--cyan); font-weight: 700; letter-spacing: 0.06em; font-size: 0.95rem; }
+    .topbar a, .topbar button {
+      background: rgba(34, 211, 238, 0.08); color: var(--cyan); border: 1px solid var(--border);
+      border-radius: 7px; padding: 5px 10px; text-decoration: none; cursor: pointer; font: inherit; font-size: 0.78rem;
+    }
+    .cockpit {
+      display: grid;
+      grid-template-columns: 210px 1fr 270px;
+      gap: 12px;
+    }
+    @media (max-width: 960px) { .cockpit { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; box-shadow: 0 0 16px var(--glow);
+    }
+    .panel h3 {
+      margin: 0 0 8px; font-size: 0.8rem; letter-spacing: 0.06em; color: var(--cyan);
+      border-bottom: 1px solid rgba(34, 211, 238, 0.25); padding-bottom: 5px;
+    }
+    .nav-item {
+      display: block; padding: 8px 10px; margin-bottom: 6px; border-radius: 7px;
+      border: 1px solid rgba(34, 211, 238, 0.22); color: var(--text); text-decoration: none; font-size: 0.8rem;
+    }
+    .nav-item small { display: block; color: var(--muted); font-size: 0.68rem; margin-top: 2px; }
+    .nav-item:hover, .nav-item.active { border-color: var(--cyan); background: rgba(34, 211, 238, 0.14); }
+    .terminal {
+      display: flex; flex-direction: column; justify-content: space-between; min-height: 360px;
+      background: rgba(3, 9, 20, 0.94); border: 1px solid var(--border); border-radius: 10px; padding: 14px;
+    }
+    body.light .terminal { background: #ffffff; }
+    .term-head {
+      border-bottom: 1px solid rgba(34, 211, 238, 0.3); padding-bottom: 8px; margin-bottom: 10px;
+      color: var(--cyan); font-weight: 700; font-size: 0.85rem; display: flex; justify-content: space-between;
+    }
+    pre.status {
+      margin: 0; white-space: pre-wrap; line-height: 1.55; font-size: 0.82rem; color: var(--green);
+    }
+    body.light pre.status { color: #065f46; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 4px 0; font-size: 0.78rem; }
+    .pill { font-size: 0.68rem; padding: 1px 7px; border-radius: 999px; border: 1px solid; }
+    .pill.ok { color: var(--green); border-color: var(--green); }
+    .pill.off { color: var(--rose); border-color: var(--rose); }
+    .pill.warn { color: var(--amber); border-color: var(--amber); }
+    .stack { display: flex; flex-direction: column; gap: 12px; }
+    .bottom {
+      display: grid; grid-template-columns: 1fr 2fr; gap: 12px;
+    }
+    @media (max-width: 960px) { .bottom { grid-template-columns: 1fr; } }
+    .pipe {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-around; gap: 8px; padding-top: 4px;
+    }
+    .step {
+      text-align: center; padding: 8px 12px; border-radius: 8px; min-width: 110px;
+      border: 1px solid var(--border); background: rgba(34, 211, 238, 0.06); font-size: 0.75rem;
+    }
+    .step strong { display: block; font-size: 0.82rem; margin-bottom: 2px; }
+    .arrow { color: var(--cyan); font-weight: 700; }
+    .muted { color: var(--muted); font-size: 0.72rem; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">Ω ODENOS COCKPIT · 8.000 Hz / 125.0 ms · TF 1766</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <span class="muted" id="tsLine">Laddar…</span>
+        <a href="/?tab=odensvav">OdensVäv</a>
+        <a href="/">WebOS</a>
+        <button type="button" id="themeBtn">Ljus/Mörk</button>
+        <button type="button" id="refreshBtn">Uppdatera</button>
+      </div>
+    </header>
+
+    <main class="cockpit">
+      <!-- LEFT MENU -->
+      <nav class="panel">
+        <h3>NAVIGERING</h3>
+        <a class="nav-item active" href="/whiteboard.html">Whiteboard<small>Live cockpit &amp; status</small></a>
+        <a class="nav-item" href="/?tab=odensvav">OdensVäv<small>Yggdrasil D3-graf</small></a>
+        <a class="nav-item" href="/?tab=mobilnod">Mobilnod<small>10.10.10.10 · Wi-Fi</small></a>
+        <a class="nav-item" href="/api/odinos/odins-eye">Odens Öga<small>JSON · 5-Gate &amp; r0</small></a>
+        <a class="nav-item" href="/api/odinos/agents">Agenter<small>6/6 UP · 8 Hz signatur</small></a>
+        <a class="nav-item" href="/api/odinos/orchestra/status">Orkester<small>Ledger &amp; tokens</small></a>
+      </nav>
+
+      <!-- CENTER TERMINAL -->
+      <section class="terminal">
+        <div>
+          <div class="term-head">
+            <span>+ODEN-OS+ × TF 1766 × LIVE STATUS</span>
+            <span id="gateBadge" class="pill ok">…</span>
+          </div>
+          <pre class="status" id="termOut">Laddar live-telemetri…</pre>
+        </div>
+        <div class="muted" style="border-top:1px solid rgba(34,211,238,0.2);padding-top:8px;margin-top:10px">
+          Ω&gt; auto-refresh var 5:e s · open_access: true · shadow_state: false · assigns_est: false
+        </div>
+      </section>
+
+      <!-- RIGHT STACK -->
+      <aside class="stack">
+        <div class="panel">
+          <h3>AGENTER (LIVE)</h3>
+          <div id="agentsBox" class="muted">Laddar…</div>
+        </div>
+        <div class="panel">
+          <h3>ODENSVÄV (DOCS)</h3>
+          <div id="webBox" class="muted">Laddar…</div>
+        </div>
+        <div class="panel">
+          <h3>ATT GÖRA (INBOX)</h3>
+          <div id="inboxBox" class="muted">Laddar…</div>
+        </div>
+      </aside>
+    </main>
+
+    <section class="bottom">
+      <div class="panel">
+        <h3>SYSTEM STATUS</h3>
+        <div id="sysBox" class="muted">Laddar…</div>
+      </div>
+      <div class="panel">
+        <h3>3-6-9-12 FLÖDE (MYNTSORTERARE)</h3>
+        <div class="pipe">
+          <div class="step" style="border-color:var(--purple)"><strong style="color:var(--purple)">3 · TRIPP</strong>Oden :8092 · T0/T1</div>
+          <span class="arrow">→</span>
+          <div class="step" style="border-color:var(--cyan)"><strong style="color:var(--cyan)">6 · TRAPP</strong>Angelica M_L · Ajax</div>
+          <span class="arrow">→</span>
+          <div class="step" style="border-color:var(--green)"><strong style="color:var(--green)">9 · TRULL</strong>Emilia M_R · Odens Öga</div>
+          <span class="arrow">→</span>
+          <div class="step" style="border-color:var(--amber)"><strong style="color:var(--amber)">12 · Ω7834</strong>Du (26D) · Beslut</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const el = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[c]));
+    const getJson = async (url) => {
+      const r = await fetch(url, { cache: "no-store" });
+      if (!r.ok) throw new Error(url + " HTTP " + r.status);
+      return r.json();
+    };
+
+    async function refresh() {
+      const ts = new Date().toLocaleTimeString("sv-SE");
+      try {
+        const [agents, eye, orch, fb, graph] = await Promise.all([
+          getJson("/api/odinos/agents").catch(() => null),
+          getJson("/api/odinos/odins-eye").catch(() => null),
+          getJson("/api/odinos/orchestra/status").catch(() => null),
+          getJson("/api/odinos/feedback/history").catch(() => null),
+          getJson("/api/odinos/odensvav/graph").catch(() => null),
+        ]);
+
+        const gatePass = eye?.snapshot?.measurements?.omega_1766?.overall_pass === true;
+        const r0 = eye?.snapshot?.measurements?.r0?.r0_entropy_ratio ?? "—";
+        const upCount = agents?.summary?.up_count ?? 0;
+        const totCount = agents?.summary?.total_count ?? 0;
+        const saved = orch?.est_cloud_tokens_saved ?? 0;
+        const entries = orch?.recent_entries ?? 0;
+        const latestTier = orch?.latest?.tier ?? "—";
+        const nodes = graph?.nodes ?? [];
+        const events = fb?.events ?? [];
+        const resolved = new Set(events.filter((e) => e.kind === "resolution").map((e) => e.resolves_event_id));
+        const open = events.filter((e) => e.kind !== "resolution" && (e.status || "open") === "open" && !resolved.has(e.event_id));
+
+        const gb = el("gateBadge");
+        gb.textContent = gatePass ? "5/5 PASS" : "CHECK";
+        gb.className = "pill " + (gatePass ? "ok" : "warn");
+
+        el("termOut").textContent = [
+          "======================================================",
+          "  OdenOS Cockpit · TF 1766 · Live Multi-Domain HUD",
+          "======================================================",
+          `carrier_hz   : 8.000 Hz  (125.0 ms frame)`,
+          `gates_5of5   : ${gatePass ? "PASS" : "CHECK"}`,
+          `r0_entropy   : ${r0}`,
+          `agents_up    : ${upCount} / ${totCount}`,
+          `saved_tokens : ${saved} (${entries} ledger entries)`,
+          `latest_tier  : ${latestTier}`,
+          `odensvav     : ${nodes.length} trådar · ${graph?.edge_count ?? 0} länkar`,
+          `open_inbox   : ${open.length} öppna uppgifter`,
+          `mobile_node  : 10.10.10.10 (:8080 / :8178 / :3000)`,
+        ].join("\n");
+
+        const list = agents?.summary?.agents || [];
+        el("agentsBox").innerHTML = list.map((a) =>
+          `<div class="row"><span>${esc(a.name)}</span><span class="pill ${a.up ? "ok" : "off"}">${a.up ? "UP" : "OFF"}</span></div>`
+        ).join("") || "Inga agenter.";
+
+        el("webBox").innerHTML = nodes.map((n) =>
+          `<div class="row"><span>${esc(n.id.replace(/^ODENOS_/, ""))}</span><span class="muted">${n.links.length} länkar</span></div>`
+        ).join("") || "Inga docs.";
+
+        el("inboxBox").innerHTML = open.length
+          ? open.map((e) => `<div style="margin-bottom:6px"><span class="pill warn">INBOX</span> ${esc(e.summary)}</div>`).join("")
+          : `<span class="pill ok">REN KÖ</span> 0 öppna uppgifter`;
+
+        el("sysBox").innerHTML = `
+          <div class="row"><span>Sparade tokens</span><strong>${esc(saved)}</strong></div>
+          <div class="row"><span>Körningar</span><span>${esc(entries)}</span></div>
+          <div class="row"><span>assigns_est</span><span class="pill ok">false</span></div>
+        `;
+        el("tsLine").textContent = `Uppdaterad ${ts}`;
+      } catch (err) {
+        el("tsLine").textContent = `Fel: ${err.message}`;
+      }
+    }
+
+    el("themeBtn").addEventListener("click", () => document.body.classList.toggle("light"));
+    el("refreshBtn").addEventListener("click", () => void refresh());
+    void refresh();
+    setInterval(() => void refresh(), 5000);
+  </script>
+</body>
+</html>
